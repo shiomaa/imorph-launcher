@@ -8,7 +8,7 @@ A lightweight Windows manager for iMorph and World of Warcraft.
 ![Beta 0.12](https://img.shields.io/badge/Version-0.12%20Beta-7952B3?style=flat-square)
 [![Build](https://github.com/shiomaa/imorph-launcher/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shiomaa/imorph-launcher/actions/workflows/ci.yml)
 
-**[Downloads](https://github.com/shiomaa/imorph-launcher/releases) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Report a bug](https://github.com/shiomaa/imorph-launcher/issues)**
+**[Download 0.12 Beta — Windows x64](https://github.com/shiomaa/imorph-launcher/releases/tag/v0.12-beta) · [All releases](https://github.com/shiomaa/imorph-launcher/releases) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Report a bug](https://github.com/shiomaa/imorph-launcher/issues)**
 
 </div>
 
@@ -38,12 +38,14 @@ A listed profile is not a guarantee that an upstream iMorph build is available f
 
 ## Download and installation
 
+**[Download the 0.12 Beta installer](https://github.com/shiomaa/imorph-launcher/releases/download/v0.12-beta/iMorphLauncher_Setup_0.12.exe)** · [Release notes and checksums](https://github.com/shiomaa/imorph-launcher/releases/tag/v0.12-beta)
+
 1. Open [Releases](https://github.com/shiomaa/imorph-launcher/releases) and choose a published beta.
 2. Download the Windows x64 setup executable from its **Assets** section (not the source-code ZIP).
 3. Compare the downloaded file's SHA-256 with the provided checksum file if available.
 4. Run setup, select an installation folder, then configure the game and iMorph profile in the launcher.
 
-If no release has been published, the [first successful development build](https://github.com/shiomaa/imorph-launcher/actions/runs/51234731640) is available under **Artifacts** to signed-in GitHub users.
+The [first successful development build](https://github.com/shiomaa/imorph-launcher/actions/runs/51234731640) is available under **Artifacts** to signed-in GitHub users.
 
 The beta installer is not Authenticode-signed. Windows may show a reputation warning. Do not ignore security warnings or run a file whose origin or integrity you cannot verify.
 
@@ -60,7 +62,7 @@ Please use [Issues](https://github.com/shiomaa/imorph-launcher/issues) and inclu
 
 ## Для русскоязычных пользователей
 
-iMorph Launcher — неофициальная программа для установки, обновления и проверки совместимости iMorph. Скачать установщик можно в разделе [Releases](https://github.com/shiomaa/imorph-launcher/releases), когда там появится опубликованная версия. Текущая версия — Beta 0.12. Автообновление самого лаунчера пока не подключено.
+iMorph Launcher — неофициальная программа для установки, обновления и проверки совместимости iMorph. Скачать установщик можно в разделе [Releases](https://github.com/shiomaa/imorph-launcher/releases). Текущая версия — Beta 0.12. Автообновление самого лаунчера пока не подключено.
 
 ## Development
 
