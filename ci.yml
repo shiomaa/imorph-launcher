@@ -1,0 +1,23 @@
+name: Test and build
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.2'
+          cache: false
+      - name: Run tests and cross-compile Windows x64
+        run: python3 build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-development-build
+          path: dist/
+          if-no-files-found: error

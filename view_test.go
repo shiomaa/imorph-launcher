@@ -1,0 +1,52 @@
+package main
+
+import "testing"
+
+func TestViewStates(t *testing.T) {
+	tests := []struct {
+		name, game, reg, morph               string
+		valid, allowed, siteOK, has, archive bool
+		action, tone                         string
+	}{
+		{"ready", "71586", "71586", "1.5.383", true, true, true, true, false, "launch", "ready"},
+		{"manual ready", "71586", "71586", "1.5.383", true, true, false, false, false, "launch", "ready"},
+		{"actual screenshot", "71586", "71423", "1.5.357", false, false, true, false, false, "refresh", "wait"},
+		{"site offline", "71586", "71423", "1.5.357", true, false, false, false, false, "refresh", "neutral"},
+		{"site has update", "71586", "71423", "1.5.357", true, false, true, true, false, "site", "update"},
+		{"download found", "71586", "71423", "1.5.357", false, false, true, true, true, "found", "update"},
+		{"files changed", "71586", "71586", "1.5.383", false, false, true, true, false, "site", "error"},
+		{"first run", "71586", "", "", false, false, true, true, false, "site", "update"},
+		{"no wow", "", "", "", false, false, false, false, false, "wow", "error"},
+	}
+	for _, x := range tests {
+		t.Run(x.name, func(t *testing.T) {
+			v := viewFor(x.game, x.reg, x.morph, x.valid, x.allowed, x.siteOK, x.has, x.archive)
+			if v.Action != x.action || v.Tone != x.tone {
+				t.Fatal(v)
+			}
+			if v.Action == "launch" && (v.Site || v.Discord || v.ManualFile) {
+				t.Fatal("ready must not have extra actions")
+			}
+		})
+	}
+}
+
+func TestReadyWithNewDownload(t *testing.T) {
+	v := viewFor("71586", "71586", "1.5.388", true, true, true, true, true)
+	if v.Action != "found" {
+		t.Fatal(v)
+	}
+}
+
+func TestRecoveryOffersBothSources(t *testing.T) {
+	for _, v := range []View{
+		viewFor("71586", "71586", "1.5.388", false, false, true, true, false),
+		viewFor("71586", "", "", false, false, true, true, false),
+		viewFor("71586", "71423", "1.5.357", false, false, false, false, false),
+		viewFor("71586", "71423", "1.5.357", false, false, true, false, true),
+	} {
+		if !v.ManualFile {
+			t.Fatalf("manual link and ZIP must remain available: %+v", v)
+		}
+	}
+}

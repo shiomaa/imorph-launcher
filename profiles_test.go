@@ -1,0 +1,116 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestProfileSeparation(t *testing.T) {
+	root := t.TempDir()
+	seen := map[string]bool{}
+	for _, p := range gameProfiles {
+		for _, e := range []string{"Base", "Net", "Menu"} {
+			install, state, audit := profilePaths(root, p, e)
+			for _, x := range []string{install, state, audit} {
+				if seen[x] {
+					t.Fatal("collision", x)
+				}
+				seen[x] = true
+			}
+			if p.ID == "retail" && e == "Base" && install != filepath.Join(root, "iMorph") {
+				t.Fatal("legacy installation moved")
+			}
+		}
+		for _, e := range p.Exes {
+			path := filepath.Join(root, p.Folder, e)
+			got, ok := profileForPath(path)
+			if !ok || got.ID != p.ID {
+				t.Fatal(path, got)
+			}
+		}
+	}
+	for _, p := range []string{filepath.Join(root, "_classic_era_", "Wow.exe"), filepath.Join(root, "_ptr_", "Wow.exe"), filepath.Join(root, "_retail_", "RuniMorph.exe")} {
+		if _, ok := profileForPath(p); ok {
+			t.Fatal("accepted", p)
+		}
+	}
+}
+func TestArchiveEditions(t *testing.T) {
+	for _, v := range []struct{ name, ed string }{{"iMorph-1.5.353[5.5.4.71317].zip", "Base"}, {"iMorph-1.5.353 (net)[5.5.4.71317].zip", "Net"}, {"iMorph-1.5.353(menu)[5.5.4.71317].zip", "Menu"}} {
+		a, ok := archiveDetails(v.name)
+		if !ok || a.Edition != v.ed || a.Game != "5.5.4.71317" || a.Morph != "1.5.353" {
+			t.Fatal(v, a)
+		}
+	}
+	for _, name := range []string{"iMorph-1.5.353(foo)[5.5.4.71317].zip", "../iMorph-1.5.353[5.5.4.71317].zip", "iMorph-1.5.353[5.5.4.71317].zip.exe"} {
+		if _, ok := archiveDetails(name); ok {
+			t.Fatal(name)
+		}
+	}
+}
+func TestAllProductsAndLinks(t *testing.T) {
+	var h strings.Builder
+	for i, p := range gameProfiles {
+		fmt.Fprintf(&h, "<h5>%s</h5><div>WoW 1.2.3.%d · iMorph v1.5.353</div>", p.Site, 70000+i)
+		for j, e := range []string{"Base", "Net", "Menu"} {
+			fmt.Fprintf(&h, `<a href="%s">%s</a>`, strings.Replace(fixtureLink, "ABCDEFGH", fmt.Sprintf("%08d", i*3+j), 1), e)
+		}
+	}
+	h.WriteString("<h5>Classic Outdated</h5><p>WoW 1.2.3.69999 · iMorph v1.5.100</p>")
+	for i, p := range gameProfiles {
+		g := fmt.Sprintf("1.2.3.%d", 70000+i)
+		r, e := parseSiteFor(h.String(), p.Site)
+		if e != nil || !published(r, g, "1.5.353") {
+			t.Fatal(p, r, e)
+		}
+		for k := range gameProfiles {
+			if k != i && hasGame(r, fmt.Sprintf("1.2.3.%d", 70000+k)) {
+				t.Fatal("cross-product", p, r)
+			}
+		}
+		for j, ed := range []string{"Base", "Net", "Menu"} {
+			want := strings.Replace(fixtureLink, "ABCDEFGH", fmt.Sprintf("%08d", i*3+j), 1)
+			if got := siteEditionLink(h.String(), p.Site, ed, g, "1.5.353"); got != want {
+				t.Fatal(p, ed, got, want)
+			}
+		}
+	}
+}
+func TestDownloadRejectsWrongEdition(t *testing.T) {
+	c := &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Method != "POST" {
+			t.Fatal("wrong edition should be rejected before transfer")
+		}
+		v := fmt.Sprintf(`[{"g":"https://download.userstorage.mega.co.nz/file","s":2500003,"at":"%s"}]`, fixtureAttr)
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(v)), Request: r}, nil
+	})}
+	if _, e := downloadMegaEdition(context.Background(), c, fixtureLink, t.TempDir(), fixtureGame, fixtureMorph, "Net", nil); e == nil {
+		t.Fatal("accepted Base as Net")
+	}
+}
+func TestAddonsAllProfiles(t *testing.T) {
+	src, _, manifest := addonFixture(t, "iMorph")
+	for _, p := range gameProfiles {
+		dir := filepath.Join(t.TempDir(), p.Folder)
+		if e := os.MkdirAll(dir, 0755); e != nil {
+			t.Fatal(e)
+		}
+		wow := filepath.Join(dir, p.Exes[0])
+		if e := os.WriteFile(wow, []byte("fixture"), 0600); e != nil {
+			t.Fatal(e)
+		}
+		names, e := syncAddons(src, wow, manifest)
+		if e != nil || len(names) != 1 {
+			t.Fatal(p, e, names)
+		}
+		if _, e = os.Stat(filepath.Join(dir, "Interface", "AddOns", "iMorph", "iMorph.toc")); e != nil {
+			t.Fatal(e)
+		}
+	}
+}

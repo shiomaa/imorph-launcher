@@ -1,0 +1,207 @@
+//go:build windows
+
+package main
+
+import (
+	"runtime"
+	"strings"
+	"syscall"
+	"unsafe"
+)
+
+const windowStyle = 0x00CF0000 // WS_OVERLAPPEDWINDOW: resize, maximize, minimize.
+var controlRects = map[uintptr]uiRect{}
+var secondaryControls []uintptr
+var layoutReady bool
+var previousPanelExtra int
+var uiScale int
+var statusFont, headerLabel, linkHeading, buttonFont, primaryFont uintptr
+
+func currentExtra() int {
+	if gamePickerOpen {
+		return 125
+	}
+	return panelExtra(settingsOpen, detailsOpen, linkOpen)
+}
+func getClient(h uintptr) rect {
+	var r rect
+	user.NewProc("GetClientRect").Call(h, uintptr(unsafe.Pointer(&r)))
+	return r
+}
+func initDPI() {
+	p := user.NewProc("SetProcessDpiAwarenessContext")
+	if p.Find() == nil {
+		if ok, _, _ := p.Call(^uintptr(3)); ok != 0 {
+			return
+		}
+	}
+	p = user.NewProc("SetProcessDPIAware")
+	if p.Find() == nil {
+		p.Call()
+	}
+}
+func windowDPI(h uintptr) int {
+	if h != 0 {
+		p := user.NewProc("GetDpiForWindow")
+		if p.Find() == nil {
+			if d, _, _ := p.Call(h); d != 0 {
+				return int(d)
+			}
+		}
+	}
+	p := user.NewProc("GetDpiForSystem")
+	if p.Find() == nil {
+		if d, _, _ := p.Call(); d != 0 {
+			return int(d)
+		}
+	}
+	return 96
+}
+func outerSize(w, h int) (int, int) {
+	r := rect{Right: int32(w), Bottom: int32(h)}
+	p := user.NewProc("AdjustWindowRectExForDpi")
+	if p.Find() != nil {
+		user.NewProc("AdjustWindowRectEx").Call(uintptr(unsafe.Pointer(&r)), windowStyle, 0, 0)
+	} else if ok, _, _ := p.Call(uintptr(unsafe.Pointer(&r)), windowStyle, 0, 0, uintptr(windowDPI(hwnd))); ok == 0 {
+		user.NewProc("AdjustWindowRectEx").Call(uintptr(unsafe.Pointer(&r)), windowStyle, 0, 0)
+	}
+	return int(r.Right - r.Left), int(r.Bottom - r.Top)
+}
+func positionControl(h uintptr, r uiRect) {
+	if h == 0 {
+		return
+	}
+	user.NewProc("SetWindowPos").Call(h, 0, uintptr(r.X), uintptr(r.Y), uintptr(r.W), uintptr(r.H), 0x4|0x10)
+}
+func arrange() {
+	if !layoutReady {
+		return
+	}
+	r := getClient(hwnd)
+	if r.Right <= 0 || r.Bottom <= 0 {
+		return
+	}
+	l := makeLayout(int(r.Right), int(r.Bottom), currentExtra())
+	setScaledFonts(l.scale)
+	for h, base := range controlRects {
+		if h == siteBtn || h == discordBtn || h == foundBtn || h == pasteBtn {
+			continue
+		}
+		positionControl(h, l.place(base))
+	}
+	for i, h := range secondaryControls {
+		positionControl(h, l.secondary(i, len(secondaryControls)))
+	}
+	if linkEdit != 0 {
+		margin := uintptr(12 * l.scale / 100)
+		send.Call(linkEdit, 0x00D3, 3, margin|(margin<<16))
+		r := l.place(controlRects[linkEdit])
+		region, _, _ := gdi.NewProc("CreateRoundRectRgn").Call(0, 0, uintptr(r.W+1), uintptr(r.H+1), uintptr(18*l.scale/100), uintptr(18*l.scale/100))
+		if region != 0 {
+			if ok, _, _ := user.NewProc("SetWindowRgn").Call(linkEdit, region, 1); ok == 0 {
+				gdi.NewProc("DeleteObject").Call(region)
+			}
+		}
+	}
+	user.NewProc("InvalidateRect").Call(hwnd, 0, 1)
+}
+
+type minMaxInfo struct{ Reserved, MaxSize, MaxPosition, MinTrack, MaxTrack struct{ X, Y int32 } }
+type monitorInfo struct {
+	Size          uint32
+	Monitor, Work rect
+	Flags         uint32
+}
+
+func fitPanels(delta int) {
+	if !layoutReady {
+		return
+	}
+	zoomed, _, _ := user.NewProc("IsZoomed").Call(hwnd)
+	iconic, _, _ := user.NewProc("IsIconic").Call(hwnd)
+	if zoomed != 0 || iconic != 0 {
+		arrange()
+		return
+	}
+	c := getClient(hwnd)
+	scale := max(100, uiScale)
+	target := max(baseClientHeight+currentExtra(), int(c.Bottom)+delta*scale/100)
+	width := max(minClientWidth, int(c.Right))
+	if target == int(c.Bottom) && width == int(c.Right) {
+		arrange()
+		return
+	}
+	ow, oh := outerSize(width, target)
+	var r rect
+	user.NewProc("GetWindowRect").Call(hwnd, uintptr(unsafe.Pointer(&r)))
+	x, y := int(r.Left), int(r.Top)
+	monitor, _, _ := user.NewProc("MonitorFromWindow").Call(hwnd, 2)
+	mi := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
+	if ok, _, _ := user.NewProc("GetMonitorInfoW").Call(monitor, uintptr(unsafe.Pointer(&mi))); ok != 0 {
+		_, minH := outerSize(minClientWidth, baseClientHeight+currentExtra())
+		oh = max(minH, min(oh, int(mi.Work.Bottom-mi.Work.Top)))
+		y = max(int(mi.Work.Top), min(y, int(mi.Work.Bottom)-oh))
+	}
+	user.NewProc("SetWindowPos").Call(hwnd, 0, uintptr(x), uintptr(y), uintptr(ow), uintptr(oh), 0x4|0x10)
+	arrange()
+}
+
+// Replace all fonts together; release only fonts we own, after controls switch.
+func setScaledFonts(scale int) {
+	if scale == uiScale && uiFont != 0 {
+		return
+	}
+	// Request the modern Windows 11 face. Verify GDI actually selected it,
+	// otherwise use the standard Windows UI font rather than an arbitrary fallback.
+	makeFont := func(size, weight int) uintptr {
+		createFace := func(name string) uintptr {
+			face, _ := syscall.UTF16PtrFromString(name)
+			f, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(-max(1, (size*scale+50)/100)), 0, 0, 0, uintptr(weight), 0, 0, 0, 1, 0, 0, 6, 0, uintptr(unsafe.Pointer(face)))
+			runtime.KeepAlive(face)
+			return f
+		}
+		f := createFace("Segoe UI Variable Text")
+		if f != 0 {
+			dc, _, _ := user.NewProc("GetDC").Call(hwnd)
+			if dc != 0 {
+				old, _, _ := gdi.NewProc("SelectObject").Call(dc, f)
+				var name [128]uint16
+				n, _, _ := gdi.NewProc("GetTextFaceW").Call(dc, 128, uintptr(unsafe.Pointer(&name[0])))
+				gdi.NewProc("SelectObject").Call(dc, old)
+				user.NewProc("ReleaseDC").Call(hwnd, dc)
+				if n != 0 && strings.HasPrefix(strings.ToLower(syscall.UTF16ToString(name[:])), "segoe ui variable") {
+					return f
+				}
+			}
+			gdi.NewProc("DeleteObject").Call(f)
+		}
+		return createFace("Segoe UI")
+	}
+	u, a, b := makeFont(16, 400), makeFont(22, 700), makeFont(28, 700)
+	c, d := makeFont(15, 600), makeFont(17, 600)
+	if u == 0 || a == 0 || b == 0 || c == 0 || d == 0 {
+		for _, f := range []uintptr{u, a, b, c, d} {
+			if f != 0 {
+				gdi.NewProc("DeleteObject").Call(f)
+			}
+		}
+		return
+	}
+	old := []uintptr{uiFont, headingFont, statusFont, buttonFont, primaryFont}
+	uiFont, headingFont, statusFont, buttonFont, primaryFont, uiScale = u, a, b, c, d, scale
+	for h := range controlRects {
+		f := uiFont
+		if h == headerLabel || h == linkHeading {
+			f = headingFont
+		}
+		if h == statusLabel {
+			f = statusFont
+		}
+		send.Call(h, 0x30, f, 1)
+	}
+	for _, f := range old {
+		if f != 0 {
+			gdi.NewProc("DeleteObject").Call(f)
+		}
+	}
+}

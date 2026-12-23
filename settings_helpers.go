@@ -1,0 +1,30 @@
+package main
+
+import (
+	"strings"
+	"time"
+)
+
+// The audit file retains technical hashes, but the UI shows recent human-readable operations.
+func auditSummary(raw string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	var rows []string
+	for _, line := range strings.Split(raw, "\n") {
+		fields := strings.Split(strings.TrimSpace(line), " | ")
+		if len(fields) != 5 {
+			continue
+		}
+		stamp, err := time.Parse(time.RFC3339, fields[0])
+		if err != nil {
+			continue
+		}
+		rows = append(rows, stamp.Local().Format("02.01.2006 15:04")+" — "+fields[1]+"\r\n"+fields[2]+" / "+fields[3])
+	}
+	var out []string
+	for i := len(rows) - 1; i >= 0 && len(out) < limit; i-- {
+		out = append(out, rows[i])
+	}
+	return strings.Join(out, "\r\n\r\n")
+}

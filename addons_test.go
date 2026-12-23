@@ -1,0 +1,223 @@
+package main
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func addonFixture(t *testing.T, name string) (string, string, map[string]string) {
+	t.Helper()
+	root := t.TempDir()
+	source := filepath.Join(root, "source")
+	game := filepath.Join(root, "_retail_")
+	wow := filepath.Join(game, "Wow.exe")
+	if e := os.MkdirAll(game, 0755); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile(wow, []byte("fixture"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	data := map[string]string{"iMorph.dll": "dll fixture", "RuniMorph.exe": "exe fixture"}
+	if name != "" {
+		data[name+"/"+name+".toc"] = "## Interface: 123\nMain.lua"
+		data[name+"/Main.lua"] = "-- fixture"
+		data[name+"/Media/example.blp"] = "media"
+	}
+	manifest := map[string]string{}
+	for n, contents := range data {
+		p := filepath.Join(source, filepath.FromSlash(n))
+		if e := os.MkdirAll(filepath.Dir(p), 0755); e != nil {
+			t.Fatal(e)
+		}
+		if e := os.WriteFile(p, []byte(contents), 0600); e != nil {
+			t.Fatal(e)
+		}
+		manifest[n] = fmt.Sprintf("%x", sha256.Sum256([]byte(contents)))
+	}
+	return source, wow, manifest
+}
+func TestInstallMissingAddon(t *testing.T) {
+	for _, name := range []string{"iMorph", "iMorphNet"} {
+		t.Run(name, func(t *testing.T) {
+			src, wow, m := addonFixture(t, name)
+			_, missing, e := addonStatus(wow, m)
+			if e != nil || !missing {
+				t.Fatalf("missing=%v err=%v", missing, e)
+			}
+			installed, e := syncAddons(src, wow, m)
+			if e != nil || len(installed) != 1 || installed[0] != name {
+				t.Fatalf("%v %v", installed, e)
+			}
+			dst := filepath.Join(filepath.Dir(wow), "Interface", "AddOns", name)
+			b, e := os.ReadFile(filepath.Join(dst, "Main.lua"))
+			if e != nil || string(b) != "-- fixture" {
+				t.Fatalf("%s %v", b, e)
+			}
+			if _, e := os.Stat(filepath.Join(dst, "Media", "example.blp")); e != nil {
+				t.Fatal(e)
+			}
+			if _, e := os.Stat(filepath.Join(dst, "iMorph.dll")); !os.IsNotExist(e) {
+				t.Fatal("DLL copied into addons")
+			}
+			_, missing, e = addonStatus(wow, m)
+			if e != nil || missing {
+				t.Fatalf("missing=%v err=%v", missing, e)
+			}
+			// Changed files are replaced; preserve the original folder outside AddOns.
+			if e := os.WriteFile(filepath.Join(dst, "Main.lua"), []byte("user modified"), 0600); e != nil {
+				t.Fatal(e)
+			}
+			installed, e = syncAddons(src, wow, m)
+			if e != nil || len(installed) != 1 {
+				t.Fatalf("%v %v", installed, e)
+			}
+			b, _ = os.ReadFile(filepath.Join(dst, "Main.lua"))
+			if string(b) != "-- fixture" {
+				t.Fatal("existing addon not updated")
+			}
+			backups, e := os.ReadDir(filepath.Join(filepath.Dir(wow), "Interface", "iMorphLauncherBackups"))
+			if e != nil || len(backups) != 1 {
+				t.Fatal(backups, e)
+			}
+			old, e := os.ReadFile(filepath.Join(filepath.Dir(wow), "Interface", "iMorphLauncherBackups", backups[0].Name(), "Main.lua"))
+			if e != nil || string(old) != "user modified" {
+				t.Fatal("backup not retained", e)
+			}
+			installed, e = syncAddons(src, wow, m)
+			if e != nil || len(installed) != 0 {
+				t.Fatal("unchanged folder rewritten", installed, e)
+			}
+		})
+	}
+}
+func TestNoAddon(t *testing.T) {
+	src, wow, m := addonFixture(t, "")
+	names, e := syncAddons(src, wow, m)
+	if e != nil || len(names) != 0 {
+		t.Fatal(names, e)
+	}
+	if _, e := os.Stat(filepath.Join(filepath.Dir(wow), "Interface")); !os.IsNotExist(e) {
+		t.Fatal("created empty game folder")
+	}
+}
+func TestExistingIncompletePreserved(t *testing.T) {
+	src, wow, m := addonFixture(t, "iMorph")
+	p := filepath.Join(filepath.Dir(wow), "Interface", "AddOns", "iMorph")
+	if e := os.MkdirAll(p, 0755); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile(filepath.Join(p, "keep.txt"), []byte("keep"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := syncAddons(src, wow, m); e == nil {
+		t.Fatal("should report conflict")
+	}
+	if _, e := os.Stat(filepath.Join(p, "keep.txt")); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := os.Stat(filepath.Join(p, "iMorph.toc")); !os.IsNotExist(e) {
+		t.Fatal("modified existing folder")
+	}
+}
+func TestTamperedSource(t *testing.T) {
+	src, wow, m := addonFixture(t, "iMorph")
+	if e := os.WriteFile(filepath.Join(src, "iMorph", "Main.lua"), []byte("changed"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := syncAddons(src, wow, m); e == nil {
+		t.Fatal("accepted modified archive file")
+	}
+	if _, e := os.Stat(filepath.Join(filepath.Dir(wow), "Interface")); !os.IsNotExist(e) {
+		t.Fatal("changed game before verification")
+	}
+}
+func TestInvalidAddonEntries(t *testing.T) {
+	_, _, m := addonFixture(t, "iMorph")
+	m["iMorph/../WTF/file"] = "hash"
+	if _, e := addonSpecs(m); e == nil {
+		t.Fatal("accepted traversal")
+	}
+	delete(m, "iMorph/../WTF/file")
+	m["iMorph/bad.exe"] = "hash"
+	if _, e := addonSpecs(m); e == nil {
+		t.Fatal("accepted executable")
+	}
+}
+func TestRejectWrongGame(t *testing.T) {
+	src, wow, m := addonFixture(t, "iMorph")
+	if _, e := syncAddons(src, filepath.Join(filepath.Dir(filepath.Dir(wow)), "Wow.exe"), m); e == nil {
+		t.Fatal("accepted invalid game directory")
+	}
+}
+
+func TestNewPackageUpdatesOnlyRecognizedAddon(t *testing.T) {
+	src, wow, m := addonFixture(t, "iMorphNet")
+	if _, e := syncAddons(src, wow, m); e != nil {
+		t.Fatal(e)
+	}
+	root := filepath.Join(filepath.Dir(wow), "Interface", "AddOns")
+	other := filepath.Join(root, "iMorphManager", "keep.lua")
+	wtf := filepath.Join(filepath.Dir(wow), "WTF", "keep.lua")
+	extra := filepath.Join(root, "iMorphNet", "custom.lua")
+	for _, p := range []string{other, wtf, extra} {
+		if e := os.MkdirAll(filepath.Dir(p), 0755); e != nil {
+			t.Fatal(e)
+		}
+		if e := os.WriteFile(p, []byte("keep"), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	p := filepath.Join(src, "iMorphNet", "Main.lua")
+	contents := []byte("-- new release")
+	if e := os.WriteFile(p, contents, 0600); e != nil {
+		t.Fatal(e)
+	}
+	m["iMorphNet/Main.lua"] = fmt.Sprintf("%x", sha256.Sum256(contents))
+	if _, needed, e := addonStatus(wow, m); e != nil || !needed {
+		t.Fatal(needed, e)
+	}
+	if _, e := syncAddons(src, wow, m); e != nil {
+		t.Fatal(e)
+	}
+	if _, needed, e := addonStatus(wow, m); e != nil || needed {
+		t.Fatal(needed, e)
+	}
+	for _, p := range []string{other, wtf} {
+		b, e := os.ReadFile(p)
+		if e != nil || string(b) != "keep" {
+			t.Fatal(p, e)
+		}
+	}
+	backups, e := os.ReadDir(filepath.Join(filepath.Dir(root), "iMorphLauncherBackups"))
+	if e != nil || len(backups) != 1 {
+		t.Fatal(backups, e)
+	}
+	b, e := os.ReadFile(filepath.Join(filepath.Dir(root), "iMorphLauncherBackups", backups[0].Name(), "custom.lua"))
+	if e != nil || string(b) != "keep" {
+		t.Fatal("custom file not backed up", e)
+	}
+}
+func TestAddonBackupConflictPreservesInstalled(t *testing.T) {
+	src, wow, m := addonFixture(t, "iMorph")
+	if _, e := syncAddons(src, wow, m); e != nil {
+		t.Fatal(e)
+	}
+	root := filepath.Join(filepath.Dir(wow), "Interface", "AddOns")
+	old := filepath.Join(root, "iMorph", "Main.lua")
+	if e := os.WriteFile(old, []byte("old"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile(filepath.Join(filepath.Dir(root), "iMorphLauncherBackups"), []byte("conflict"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := syncAddons(src, wow, m); e == nil {
+		t.Fatal("unexpected success")
+	}
+	b, e := os.ReadFile(old)
+	if e != nil || string(b) != "old" {
+		t.Fatal("old files lost", e)
+	}
+}

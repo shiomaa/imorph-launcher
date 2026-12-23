@@ -1,0 +1,287 @@
+//go:build windows
+
+package main
+
+import (
+	"runtime"
+	"strings"
+	"syscall"
+	"unsafe"
+)
+
+// Native owned modal windows: no web view or additional runtime.
+var modalWindow, modalYes, modalNo, modalTitle, modalBody uintptr
+var modalFont, modalHeadingFont, modalButtonFont uintptr
+var modalResult uintptr
+var modalTone uintptr
+var modalClassReady bool
+
+func modalProc(h, m, w, l uintptr) uintptr {
+	switch m {
+	case 0x10: // closing a confirmation never confirms it
+		if modalNo != 0 {
+			modalResult = 7
+		} else {
+			modalResult = 1
+		}
+		user.NewProc("DestroyWindow").Call(h)
+		return 0
+	case 2:
+		modalWindow = 0
+		return 0
+	case 0x111:
+		if w>>16 == 0 && (l == modalYes || l == modalNo) && l != 0 {
+			if l == modalNo {
+				modalResult = 7
+			} else if modalNo != 0 {
+				modalResult = 6
+			} else {
+				modalResult = 1
+			}
+			user.NewProc("DestroyWindow").Call(h)
+		}
+		return 0
+	case 0x138, 0x133:
+		col := rgb(222, 224, 237)
+		if l == modalTitle {
+			col = modalTone
+		}
+		gdi.NewProc("SetTextColor").Call(w, col)
+		gdi.NewProc("SetBkMode").Call(w, 1)
+		gdi.NewProc("SetBkColor").Call(w, rgb(24, 24, 36))
+		return backgroundBrush
+	case 0x2B:
+		if l == 0 {
+			return 0
+		}
+		d := (*drawItem)(unsafe.Pointer(l))
+		if d.Hwnd != modalYes && d.Hwnd != modalNo {
+			break
+		}
+		fill := rgb(100, 62, 174)
+		if d.Hwnd == modalNo {
+			fill = rgb(43, 42, 63)
+		}
+		if d.State&1 != 0 {
+			fill = rgb((fill&255)*4/5, ((fill>>8)&255)*4/5, ((fill>>16)&255)*4/5)
+		}
+		width, height := d.Rect.Right-d.Rect.Left, d.Rect.Bottom-d.Rect.Top
+		focus := d.State&0x10 != 0
+		blitPixels(d.DC, d.Rect.Left, d.Rect.Top, width, height, roundedPixels(int(width), int(height), float64(height)/4, dibColor(rgb(24, 24, 36)), dibColor(fill), dibColor(rgb(190, 180, 230)), focus))
+		var buf [128]uint16
+		user.NewProc("GetWindowTextW").Call(d.Hwnd, uintptr(unsafe.Pointer(&buf[0])), 128)
+		old, _, _ := gdi.NewProc("SelectObject").Call(d.DC, modalButtonFont)
+		gdi.NewProc("SetBkMode").Call(d.DC, 1)
+		gdi.NewProc("SetTextColor").Call(d.DC, rgb(242, 240, 249))
+		r := d.Rect
+		user.NewProc("DrawTextW").Call(d.DC, uintptr(unsafe.Pointer(&buf[0])), ^uintptr(0), uintptr(unsafe.Pointer(&r)), 0x825)
+		gdi.NewProc("SelectObject").Call(d.DC, old)
+		runtime.KeepAlive(buf)
+		return 1
+	}
+	v, _, _ := def.Call(h, m, w, l)
+	return v
+}
+
+func makeModalFont(size, weight int) uintptr {
+	face, _ := syscall.UTF16PtrFromString("Segoe UI")
+	f, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(-size), 0, 0, 0, uintptr(weight), 0, 0, 0, 1, 0, 0, 6, 0, uintptr(unsafe.Pointer(face)))
+	runtime.KeepAlive(face)
+	return f
+}
+func modalChild(h uintptr, cls, label string, x, y, w, height, id int, style, font uintptr) uintptr {
+	c, _ := syscall.UTF16PtrFromString(cls)
+	t, _ := syscall.UTF16PtrFromString(label)
+	v, _, _ := create.Call(0, uintptr(unsafe.Pointer(c)), uintptr(unsafe.Pointer(t)), style|0x50000000, uintptr(x), uintptr(y), uintptr(w), uintptr(height), h, uintptr(id), 0, 0)
+	runtime.KeepAlive(c)
+	runtime.KeepAlive(t)
+	if v != 0 {
+		send.Call(v, 0x30, font, 1)
+	}
+	return v
+}
+
+func showStyledMessage(s string, flags uintptr) (uintptr, bool) {
+	if hwnd == 0 || modalWindow != 0 || backgroundBrush == 0 {
+		return 0, false
+	}
+	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
+	cls, _ := syscall.UTF16PtrFromString("iMorphStyledMessage106")
+	if !modalClassReady {
+		cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
+		c := wc{Instance: instance, Cursor: cursor, Background: backgroundBrush, Proc: syscall.NewCallback(modalProc), Class: uintptr(unsafe.Pointer(cls))}
+		c.Size = uint32(unsafe.Sizeof(c))
+		v, _, _ := user.NewProc("RegisterClassExW").Call(uintptr(unsafe.Pointer(&c)))
+		runtime.KeepAlive(cls)
+		if v == 0 {
+			return 0, false
+		}
+		modalClassReady = true
+	}
+	confirm := flags&15 == 4
+	title, positive, negative := "iMorph Launcher", "Понятно", "Отмена"
+	modalTone = rgb(147, 181, 255)
+	switch flags & 0xf0 {
+	case 0x10:
+		title = "Не удалось выполнить действие"
+		modalTone = rgb(248, 112, 127)
+	case 0x30:
+		title = "Обрати внимание"
+		modalTone = rgb(245, 194, 104)
+	case 0x40:
+		title = "Информация"
+		if head, body, ok := strings.Cut(s, "\r\n\r\n"); ok && head == "История обновлений" {
+			title, s = head, body
+		}
+	}
+	if confirm {
+		title, positive = "Подтверждение", "Продолжить"
+		if head, body, ok := strings.Cut(s, "\r\n\r\n"); ok && len([]rune(head)) <= 70 && strings.HasSuffix(head, "?") {
+			title, s = head, body
+		}
+		if strings.HasPrefix(title, "Установить обновление") {
+			positive = "Установить"
+		}
+		if strings.HasPrefix(title, "Восстановить") {
+			positive = "Восстановить"
+		}
+	}
+	scale := max(100, min(175, uiScale))
+	px := func(n int) int { return n * scale / 100 }
+	modalFont, modalHeadingFont, modalButtonFont = makeModalFont(px(16), 400), makeModalFont(px(23), 700), makeModalFont(px(16), 600)
+	defer func() {
+		for _, f := range []uintptr{modalFont, modalHeadingFont, modalButtonFont} {
+			if f != 0 {
+				gdi.NewProc("DeleteObject").Call(f)
+			}
+		}
+	}()
+	if modalFont == 0 || modalHeadingFont == 0 || modalButtonFont == 0 {
+		return 0, false
+	}
+	monitor, _, _ := user.NewProc("MonitorFromWindow").Call(hwnd, 2)
+	mi := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
+	if v, _, _ := user.NewProc("GetMonitorInfoW").Call(monitor, uintptr(unsafe.Pointer(&mi))); v == 0 {
+		return 0, false
+	}
+	workW, workH := int(mi.Work.Right-mi.Work.Left), int(mi.Work.Bottom-mi.Work.Top)
+	width := min(px(560), workW-40)
+	margin := px(24)
+	if width < 200 {
+		return 0, false
+	}
+	measure := func(str string, font uintptr) int {
+		dc, _, _ := user.NewProc("GetDC").Call(hwnd)
+		if dc == 0 {
+			return px(80)
+		}
+		old, _, _ := gdi.NewProc("SelectObject").Call(dc, font)
+		r := rect{Right: int32(width - margin*2)}
+		t, _ := syscall.UTF16PtrFromString(str)
+		user.NewProc("DrawTextW").Call(dc, uintptr(unsafe.Pointer(t)), ^uintptr(0), uintptr(unsafe.Pointer(&r)), 0xc10)
+		gdi.NewProc("SelectObject").Call(dc, old)
+		user.NewProc("ReleaseDC").Call(hwnd, dc)
+		runtime.KeepAlive(t)
+		return int(r.Bottom - r.Top)
+	}
+	titleH := max(px(32), measure(title, modalHeadingFont)+px(4))
+	naturalH := max(px(44), measure(s, modalFont)+px(10))
+	maxBody := max(px(48), workH-px(175)-titleH)
+	bodyH := min(naturalH, maxBody)
+	height := margin + titleH + px(10) + bodyH + px(16) + px(42) + margin
+	const style = 0x80C80000 // owned popup, caption and system menu
+	r := rect{Right: int32(width), Bottom: int32(height)}
+	user.NewProc("AdjustWindowRectEx").Call(uintptr(unsafe.Pointer(&r)), style, 0, 1)
+	ow, oh := int(r.Right-r.Left), int(r.Bottom-r.Top)
+	var owner rect
+	user.NewProc("GetWindowRect").Call(hwnd, uintptr(unsafe.Pointer(&owner)))
+	x := max(int(mi.Work.Left), min(int(mi.Work.Right)-ow, int(owner.Left+owner.Right)/2-ow/2))
+	y := max(int(mi.Work.Top), min(int(mi.Work.Bottom)-oh, int(owner.Top+owner.Bottom)/2-oh/2))
+	caption, _ := syscall.UTF16PtrFromString("iMorph Launcher")
+	modalWindow, _, _ = create.Call(1, uintptr(unsafe.Pointer(cls)), uintptr(unsafe.Pointer(caption)), style, uintptr(x), uintptr(y), uintptr(ow), uintptr(oh), hwnd, 0, instance, 0)
+	runtime.KeepAlive(cls)
+	runtime.KeepAlive(caption)
+	if modalWindow == 0 {
+		return 0, false
+	}
+	h := modalWindow
+	var dark uint32 = 1
+	var corner uint32 = 2
+	dwm := syscall.NewLazyDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute")
+	if dwm.Find() == nil {
+		dwm.Call(h, 20, uintptr(unsafe.Pointer(&dark)), 4)
+		dwm.Call(h, 33, uintptr(unsafe.Pointer(&corner)), 4)
+	}
+	modalTitle = modalChild(h, "STATIC", title, margin, margin, width-2*margin, titleH, 0, 0x80, modalHeadingFont)
+	bodyY := margin + titleH + px(10)
+	if naturalH > bodyH {
+		modalBody = modalChild(h, "EDIT", s, margin, bodyY, width-2*margin, bodyH, 103, 0x00210044|0x800, modalFont)
+	} else {
+		modalBody = modalChild(h, "STATIC", s, margin, bodyY, width-2*margin, bodyH, 0, 0x80, modalFont)
+	}
+	by := bodyY + bodyH + px(16)
+	bw := (width - 2*margin - px(10)) / 2
+	modalYes = modalChild(h, "BUTTON", positive, width-margin-bw, by, bw, px(42), 101, 0x1000b, modalButtonFont)
+	modalNo = 0
+	if confirm {
+		modalNo = modalChild(h, "BUTTON", negative, margin, by, bw, px(42), 102, 0x1000b, modalButtonFont)
+	}
+	if modalTitle == 0 || modalBody == 0 || modalYes == 0 || (confirm && modalNo == 0) {
+		user.NewProc("DestroyWindow").Call(h)
+		return 0, false
+	}
+	modalResult = 1
+	if confirm {
+		modalResult = 7
+	}
+	enable.Call(hwnd, 0)
+	user.NewProc("ShowWindow").Call(h, 5)
+	user.NewProc("SetForegroundWindow").Call(h)
+	focus := modalYes
+	if confirm {
+		focus = modalNo
+	}
+	user.NewProc("SetFocus").Call(focus)
+	for modalWindow != 0 {
+		var m msg
+		v, _, _ := user.NewProc("GetMessageW").Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+		if int32(v) <= 0 {
+			if v == 0 {
+				user.NewProc("PostQuitMessage").Call(m.W)
+			}
+			if modalWindow != 0 {
+				user.NewProc("DestroyWindow").Call(h)
+			}
+			break
+		}
+		if m.Message == 0x100 {
+			if m.W == 27 {
+				user.NewProc("SendMessageW").Call(h, 0x10, 0, 0)
+				continue
+			}
+			if m.W == 9 && confirm {
+				f, _, _ := user.NewProc("GetFocus").Call()
+				if f == modalYes {
+					user.NewProc("SetFocus").Call(modalNo)
+				} else {
+					user.NewProc("SetFocus").Call(modalYes)
+				}
+				continue
+			}
+			if m.W == 13 {
+				f, _, _ := user.NewProc("GetFocus").Call()
+				if f != modalYes && f != modalNo {
+					f = focus
+				}
+				send.Call(f, 0xf5, 0, 0)
+				continue
+			}
+		}
+		user.NewProc("TranslateMessage").Call(uintptr(unsafe.Pointer(&m)))
+		user.NewProc("DispatchMessageW").Call(uintptr(unsafe.Pointer(&m)))
+	}
+	enable.Call(hwnd, 1)
+	user.NewProc("SetActiveWindow").Call(hwnd)
+	modalYes, modalNo, modalTitle, modalBody = 0, 0, 0, 0
+	return modalResult, true
+}

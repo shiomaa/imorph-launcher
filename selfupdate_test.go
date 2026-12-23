@@ -1,0 +1,113 @@
+package main
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func testSigned(t *testing.T, r launcherRelease, key ed25519.PrivateKey) []byte {
+	t.Helper()
+	b, e := json.Marshal(r)
+	if e != nil {
+		t.Fatal(e)
+	}
+	out, e := json.Marshal(signedRelease{base64.StdEncoding.EncodeToString(b), base64.StdEncoding.EncodeToString(ed25519.Sign(key, b))})
+	if e != nil {
+		t.Fatal(e)
+	}
+	return out
+}
+func TestLauncherVersionOrder(t *testing.T) {
+	for _, x := range []struct {
+		a, b string
+		want bool
+	}{{"0.13", "0.12", true}, {"0.12.1", "0.12", true}, {"0.12.0", "0.12", false}, {"0.9", "0.12", false}, {"1.0", "0.12", true}, {"bad", "0.12", false}, {"0.012", "0.11", false}} {
+		if newerLauncherVersion(x.a, x.b) != x.want {
+			t.Fatal(x)
+		}
+	}
+}
+func TestSignedLauncherRelease(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	now := time.Now()
+	r := launcherRelease{"0.13", "windows-amd64", "https://example.org/setup.exe", fmt.Sprintf("%x", sha256.Sum256([]byte("test"))), 4, now.Add(time.Hour).UTC().Format(time.RFC3339), "Changes"}
+	raw := testSigned(t, r, priv)
+	if got, e := parseSignedRelease(raw, pub, now); e != nil || got != r {
+		t.Fatalf("%v %v", got, e)
+	}
+	other, _, _ := ed25519.GenerateKey(rand.Reader)
+	if _, e := parseSignedRelease(raw, other, now); e == nil {
+		t.Fatal("wrong key accepted")
+	}
+	var s signedRelease
+	json.Unmarshal(raw, &s)
+	s.Payload = base64.StdEncoding.EncodeToString([]byte("changed"))
+	tampered, _ := json.Marshal(s)
+	if _, e := parseSignedRelease(tampered, pub, now); e == nil {
+		t.Fatal("tampered payload accepted")
+	}
+	for _, bad := range []launcherRelease{{Version: "0.13"}, func() launcherRelease { x := r; x.URL = "http://example.org"; return x }(), func() launcherRelease { x := r; x.Expires = now.Add(-time.Hour).Format(time.RFC3339); return x }(), func() launcherRelease { x := r; x.Platform = "linux"; return x }(), func() launcherRelease { x := r; x.Size = maxInstallerBytes + 1; return x }()} {
+		if _, e := parseSignedRelease(testSigned(t, bad, priv), pub, now); e == nil {
+			t.Fatalf("invalid accepted: %+v", bad)
+		}
+	}
+}
+func TestLauncherUpdateTransfer(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	now := time.Now()
+	data := []byte("test installer fixture, not executable")
+	var r launcherRelease
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/manifest" {
+			w.Write(testSigned(t, r, priv))
+			return
+		}
+		w.Write(data)
+	}))
+	defer server.Close()
+	r = launcherRelease{"0.13", "windows-amd64", server.URL + "/setup", fmt.Sprintf("%x", sha256.Sum256(data)), int64(len(data)), now.Add(time.Hour).UTC().Format(time.RFC3339), "Test"}
+	cfg := updateConfig{server.URL + "/manifest", base64.StdEncoding.EncodeToString(pub)}
+	got, e := fetchLauncherRelease(context.Background(), server.Client(), cfg, now)
+	if e != nil || got != r {
+		t.Fatalf("%+v %v", got, e)
+	}
+	dir := t.TempDir()
+	p, e := downloadLauncherInstaller(context.Background(), server.Client(), got, dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	b, e := os.ReadFile(p)
+	if e != nil || string(b) != string(data) {
+		t.Fatal("incorrect bytes")
+	}
+	for _, bad := range []launcherRelease{func() launcherRelease { x := r; x.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte("wrong"))); return x }(), func() launcherRelease { x := r; x.Size++; return x }(), func() launcherRelease { x := r; x.Version = "0.11"; return x }()} {
+		d := t.TempDir()
+		if _, e := downloadLauncherInstaller(context.Background(), server.Client(), bad, d); e == nil {
+			t.Fatal("bad release downloaded")
+		}
+		if _, e := os.Stat(filepath.Join(d, "launcher-setup.exe")); !os.IsNotExist(e) {
+			t.Fatal("unverified installer left behind")
+		}
+	}
+}
+func TestSecureUpdateURL(t *testing.T) {
+	for _, s := range []string{"http://example.org", "https://user:pass@example.org/x", "https://example.org/x#fragment", "file:///tmp/file", "https:///x"} {
+		if secureUpdateURL(s) {
+			t.Fatal(s)
+		}
+	}
+	if !secureUpdateURL("https://example.org/release.json") {
+		t.Fatal("valid HTTPS rejected")
+	}
+}

@@ -1,0 +1,24 @@
+iMorph Launcher Beta 0.12 — separate settings pages and signed launcher-update foundation
+
+Russian usage:
+- Закрой старый лаунчер и установи 0.12 в ту же папку. Выбор игры, варианта, пути и регистрация сохраняются. Файлы iMorph и WoW установщик не меняет.
+- Настройки теперь отдельный экран, а не панель под главным окном. Выбор клиента — отдельная тёмная страница. Выбранный вариант выделяется, подписи укорочены. Кнопка «Назад» возвращает на предыдущий экран.
+- Настройки → «Обновить лаунчер» — проверка новой версии самого приложения. Без настроенного канала покажет объяснение. Обновление iMorph и обновление лаунчера — разные функции.
+
+Self-update prerequisites (NOT configured by this release):
+A maintainer-controlled stable HTTPS URL, a release installer supporting --self-update DIR PID VERSION, and a trusted Ed25519 public key. The client reads C:\GamingTools\iMorphLauncherUpdate.json. No host, account, private key, or remote release is created/provisioned by this build. Never obtain the trust configuration from the same untrusted download you are trying to verify. Distribute the public key via an independently trusted channel. This version makes an explicit check in Settings; there is no automatic startup or background polling. A signed newer release can be downloaded after user confirmation, checked for exact length and SHA-256, and handed off to its installer. The updater waits for the old launcher to exit, replaces only the launcher executable (preserving backups and data) and starts the new version. No forced termination or privilege elevation. If the installation path is not writable, use the normal setup procedure. Successfully used temporary installer files may remain in the Windows temp directory; failed downloads are cleaned up. No Windows runtime end-to-end test has been performed.
+
+Maintainer example (run from source root, using Go):
+  go run tools/release/main.go keygen PRIVATE.key iMorphLauncherUpdate.json https://YOUR-TRUSTED-HOST/release.json
+  go run tools/release/main.go sign PRIVATE.key iMorphLauncher_Setup_0.13.exe 0.13 https://YOUR-TRUSTED-HOST/iMorphLauncher_Setup_0.13.exe notes.txt release.json
+Keep PRIVATE.key private, backed up and access-controlled; do not put it in a public repository, installer, or chat. Publish release.json and the exact signed installer to the chosen HTTPS host. The public config goes to C:\GamingTools\iMorphLauncherUpdate.json after independently verifying its key. Replace example URLs with real ones. The signed envelope contains exact manifest bytes and signature (both base64). Manifest validity is 90 days by default, max 180 days on the client. Future installers must change their --self-update accepted version to the actual release version. Update launcherVersion, UI version and setup version together. Key generation refuses to overwrite existing files. No production signing key was generated or bundled here.
+
+Existing capabilities: six game profiles, Base/Net/Menu, separate files/registration, version compatibility check, public MEGA archive download, archive validation, addon installation/update and backup. Existing descriptions of variants are preliminary, not verified complete feature specifications. The previous launcher uses conservative compatibility checks, not a guarantee of runtime success. iMorph itself can violate game terms and lead to account penalties. No anti-cheat bypass or modification of iMorph binaries is included.
+
+Verification: 47 top-level Go tests passed on Linux (plus subtests), including new page bounds, semantic launcher version ordering, valid/invalid signature and HTTPS release download using a local TLS test server, integrity rejection and cleanup. Publisher keygen/sign smoke-tested with disposable test key. Windows x64 launcher and setup cross-compiled. Windows GUI, actual remote hosting and complete self-update/install/restart flow remain untested. Installer is not Authenticode signed. Ed25519 release signing does not provide Windows SmartScreen trust.
+
+Build:
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -H=windowsgui' -o launcher.exe main.go site.go view.go updateguard.go manifest.go addons.go mega.go site_links.go native_layout.go layout.go native_icons.go raster.go native_message.go settings_helpers.go profiles.go profile_windows.go selfupdate.go selfupdate_windows.go
+Test:
+go test -v site.go site_test.go view.go view_test.go updateguard.go updateguard_test.go manifest.go manifest_test.go addons.go addons_test.go mega.go site_links.go mega_test.go layout.go layout_test.go raster.go raster_test.go settings_helpers.go settings_helpers_test.go profiles.go profiles_test.go selfupdate.go selfupdate_test.go
+Setup: gzip launcher.exe to setup/launcher.exe.gz; update expected SHA-256 in setup/main.go; from setup run GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -H=windowsgui' -o iMorphLauncher_Setup_0.12.exe main.go

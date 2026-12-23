@@ -1,0 +1,86 @@
+package main
+
+import "testing"
+
+func TestResponsiveLayout(t *testing.T) {
+	for _, size := range [][2]int{{600, 322}, {644, 322}, {800, 500}, {2560, 1400}, {1200, 650}} {
+		for _, extra := range []int{0, 220, 225, 235, 245, 365} {
+			w, h := size[0], max(size[1], baseClientHeight+extra)
+			l := makeLayout(w, h, extra)
+			controls := []uiRect{{20, 12, 405, 32}, {488, 10, 136, 34}, {20, 64, 604, 39}, {66, 112, 512, 58}, {58, 177, 528, 47}, {428, 280, 196, 32}}
+			switch extra {
+			case 220:
+				controls = append(controls, uiRect{20, 330, 604, 30}, uiRect{20, 364, 604, 50}, uiRect{20, 416, 604, 32}, uiRect{20, 454, 604, 26}, uiRect{20, 486, 297, 38})
+			case 225:
+				controls = append(controls, uiRect{20, 334, 604, 195})
+			case 245:
+				controls = append(controls, uiRect{20, 334, 604, 220})
+			case 365:
+				controls = append(controls, uiRect{20, 330, 604, 36}, uiRect{429, 377, 195, 36}, uiRect{20, 418, 195, 42}, uiRect{327, 556, 297, 36}, uiRect{20, 646, 604, 30})
+			case 235:
+				controls = append(controls, uiRect{20, 330, 195, 36}, uiRect{20, 510, 604, 30})
+			}
+			for _, r := range controls {
+				p := l.place(r)
+				if p.X < 0 || p.Y < 0 || p.X+p.W > w || p.Y+p.H > h {
+					t.Fatalf("out of bounds %v at %dx%d extra %d: %v", r, w, h, extra, p)
+				}
+			}
+			for n := 1; n <= 3; n++ {
+				prev := uiRect{}
+				for i := 0; i < n; i++ {
+					p := l.secondary(i, n)
+					if p.X < 0 || p.X+p.W > w || p.Y+p.H > h || i > 0 && prev.X+prev.W >= p.X {
+						t.Fatalf("bad secondary: %v", p)
+					}
+					prev = p
+				}
+			}
+			if l.place(uiRect{58, 177, 528, 47}).Y+47 > l.secondary(0, 1).Y {
+				t.Fatal("primary overlap")
+			}
+		}
+	}
+	if makeLayout(1000, 500, 0).place(uiRect{58, 177, 528, 47}).W <= makeLayout(644, 322, 0).place(uiRect{58, 177, 528, 47}).W {
+		t.Fatal("width does not increase")
+	}
+}
+
+func TestFullscreenScalesTypographyAndControls(t *testing.T) {
+	small := makeLayout(644, 322, 0)
+	large := makeLayout(2560, 1380, 0)
+	if small.scale != 100 || large.scale < 200 {
+		t.Fatalf("unexpected scales %d %d", small.scale, large.scale)
+	}
+	button := uiRect{58, 177, 528, 47}
+	a, b := small.place(button), large.place(button)
+	if b.H < 2*a.H || b.W < 2*a.W {
+		t.Fatalf("button does not scale: %v %v", a, b)
+	}
+	if large.width > 2560*85/100 {
+		t.Fatal("content too wide")
+	}
+	if makeLayout(2560, 1380, 235).scale < 200 {
+		t.Fatal("settings remain tiny")
+	}
+}
+
+func TestSeparatePagesFit(t *testing.T) {
+	for _, p := range []struct {
+		extra int
+		rects []uiRect
+	}{{200, []uiRect{{20, 57, 604, 22}, {20, 84, 604, 40}, {429, 135, 195, 37}, {429, 179, 195, 44}, {20, 235, 604, 22}, {327, 262, 297, 40}, {20, 315, 604, 22}, {327, 429, 297, 36}, {20, 475, 604, 34}}}, {125, []uiRect{{20, 56, 604, 44}, {20, 104, 604, 49}, {20, 389, 604, 49}}}} {
+		for _, s := range [][2]int{{600, baseClientHeight + p.extra}, {644, baseClientHeight + p.extra}, {1200, 800}, {2560, 1380}} {
+			l := makeLayout(s[0], s[1], p.extra)
+			for _, r := range p.rects {
+				x := l.place(r)
+				if x.X < 0 || x.Y < 0 || x.X+x.W > s[0] || x.Y+x.H > s[1] {
+					t.Fatalf("%+v %+v", s, x)
+				}
+			}
+		}
+	}
+	if panelExtra(true, false, false) != 200 {
+		t.Fatal("wrong settings page height")
+	}
+}

@@ -1,0 +1,31 @@
+# Generated binaries and archives
+*.exe
+*.exe.gz
+*.dll
+*.zip
+*.test
+/dist/
+/build/
+
+# Secrets and signing material
+*.key
+*.pem
+*.pfx
+*.p12
+.env
+.env.*
+
+# Local configuration and logs
+/iMorphLauncher.json
+/iMorphLauncherUpdate.json
+/iMorphDiscordChannel.txt
+/Backup/
+/Icons/
+/iMorph/
+*.log
+
+# Editor / OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
