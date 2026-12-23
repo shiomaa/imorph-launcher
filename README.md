@@ -1,35 +1,82 @@
+<div align="center">
+
 # iMorph Launcher
 
-Unofficial Windows installation and update manager for iMorph and World of Warcraft.
+A lightweight Windows manager for iMorph and World of Warcraft.
 
-**Current development baseline: Beta 0.12.** This project is in testing; compatibility checks do not guarantee successful operation in-game.
+![Windows x64](https://img.shields.io/badge/Windows-x64-4078C0?style=flat-square)
+![Beta 0.12](https://img.shields.io/badge/Version-0.12%20Beta-7952B3?style=flat-square)
+[![Build](https://github.com/shiomaa/imorph-launcher/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shiomaa/imorph-launcher/actions/workflows/ci.yml)
+
+**[Downloads](https://github.com/shiomaa/imorph-launcher/releases) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Report a bug](https://github.com/shiomaa/imorph-launcher/issues)**
+
+</div>
+
+## Overview
+
+Manage game profiles, check iMorph compatibility, install or update files, and launch your existing iMorph installation from a native Windows interface.
+
+> [!IMPORTANT]
+> This is beta software. The automated test and Windows x64 cross-compilation pipeline has passed, but complete Windows runtime and in-game validation is pending. The launcher does not include original iMorph binaries.
 
 ## Features
 
-- Game profiles for Retail, Forever, Mists of Pandaria Classic, Burning Crusade Anniversary, Classic Era and Classic Titan Reforged.
-- Base, Net and Menu profile selection, with separate registration and files for game profiles.
-- Version and archive checks, downloads from supported public MEGA links, and local ZIP installation.
-- In-game add-on installation and updating with backups.
-- Native Windows interface with no persistent background service.
-- Foundation for signed launcher updates; the public update channel is not configured yet.
+| Feature | Description |
+| :--- | :--- |
+| Game profiles | Separate configuration and files for six supported profile types |
+| Variants | Base, Net and Menu selection; feature descriptions remain preliminary |
+| Compatibility | Version and archive checks before installation |
+| Installation sources | Supported public MEGA links and local ZIP archives |
+| Add-on management | Install and update the in-game add-on with backups |
+| Native interface | No persistent background service |
 
-## Installation and releases
+### Game profiles
 
-The project is currently a development preview. Published installers, when available, will appear under [Releases](https://github.com/shiomaa/imorph-launcher/releases). The launcher does not bundle or redistribute original iMorph binaries.
+Retail / Midnight · Forever · Mists of Pandaria Classic · Burning Crusade Anniversary · Classic Era · Classic Titan Reforged
+
+A listed profile is not a guarantee that an upstream iMorph build is available for that client.
+
+## Download and installation
+
+1. Open [Releases](https://github.com/shiomaa/imorph-launcher/releases) and choose a published beta.
+2. Download the Windows x64 setup executable from its **Assets** section (not the source-code ZIP).
+3. Compare the downloaded file's SHA-256 with the provided checksum file if available.
+4. Run setup, select an installation folder, then configure the game and iMorph profile in the launcher.
+
+If no release has been published, the [first successful development build](https://github.com/shiomaa/imorph-launcher/actions/runs/51234731640) is available under **Artifacts** to signed-in GitHub users.
+
+The beta installer is not Authenticode-signed. Windows may show a reputation warning. Do not ignore security warnings or run a file whose origin or integrity you cannot verify.
+
+## What's next
+
+- **0.13 — Fluent Gaming:** simplified home screen, clearer status messages, adaptive navigation and game-running detection.
+- **Signed launcher updates:** a dedicated GitHub release channel, trusted update verification and Windows end-to-end testing.
+
+These are planned changes. The current public development baseline is 0.12; launcher self-update hosting and signing are not active.
+
+## Feedback
+
+Please use [Issues](https://github.com/shiomaa/imorph-launcher/issues) and include the launcher version, game profile, iMorph variant, steps to reproduce, expected result and actual result. Remove personal data and credentials from screenshots or logs.
+
+## Для русскоязычных пользователей
+
+iMorph Launcher — неофициальная программа для установки, обновления и проверки совместимости iMorph. Скачать установщик можно в разделе [Releases](https://github.com/shiomaa/imorph-launcher/releases), когда там появится опубликованная версия. Текущая версия — Beta 0.12. Автообновление самого лаунчера пока не подключено.
 
 ## Development
 
-Run `python3 build.py` with Go 1.23.2 and Python 3 to run the portable test suite and build the Windows x64 launcher and installer into `dist/`. GitHub Actions uses the same script and stores development builds as workflow artifacts. It does not publish releases or sign updates.
+Requires Go 1.23.2 and Python 3 for the current build script.
 
-The launcher and setup are written in Go for Windows x64. See [build and release notes](docs/build-and-release.txt) for explicit build commands, test commands, and signing prerequisites. The setup embeds a locally built and compressed launcher executable, which is not committed to source control.
+```sh
+python3 build.py --test-only
+python3 build.py
+```
 
-See the [roadmap](ROADMAP.md) for planned changes.
+The build produces Windows x64 binaries and SHA-256 checksums in `dist/`. GitHub Actions runs the same script and uploads development artifacts; it does not automatically publish or sign releases.
 
-## Important limitations
+See [build and release documentation](docs/build-and-release.txt) for details.
 
-- Windows runtime testing and the complete hosted self-update flow remain incomplete.
-- The Base, Net and Menu descriptions are preliminary.
-- iMorph is third-party software and is not affiliated with or endorsed by Blizzard Entertainment. Its use may violate game rules and carry account risks.
-- Do not publish private signing keys, account credentials, personal configuration files or original iMorph binaries.
+## Disclaimer
 
-No license has been selected yet. This repository does not grant a general license to redistribute the source or third-party assets.
+This independent project is not affiliated with Blizzard Entertainment or the iMorph developers. Use of iMorph may violate game rules and carry account risks. Compatibility checks cannot guarantee in-game operation. No original iMorph binaries, personal configuration files or private signing keys are distributed here.
+
+No source license has been selected yet. Public visibility alone does not grant permission to redistribute source or third-party assets.
