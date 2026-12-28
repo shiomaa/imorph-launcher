@@ -292,7 +292,7 @@ func loadArtwork(id string)(image.Image,string){
 		req.Header.Set("User-Agent","Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
 		b,e:=readArtworkHTTP(&c,req,15*time.Second)
 		if e!=nil{problems=append(problems,"Загрузка изображения: "+e.Error());continue}
-		img:=decodeArtwork(b);if img==nil{problems=append(problems,"Формат или размер изображения не поддерживается: "+res.Header.Get("Content-Type"));continue}
+		img:=decodeArtwork(b);if img==nil{problems=append(problems,"Формат или размер изображения не поддерживается");continue}
 		if e:=saveDownloadedArtwork(dir,id,b);e!=nil{return img,"Фон загружен, но не сохранён: "+e.Error()}
 		return img,""
 	}
