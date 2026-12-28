@@ -37,9 +37,9 @@ func viewFor(game, registeredGame, morph string, valid, allowed, siteOK, siteHas
 	if !siteOK {
 		title:="Совместимость не подтверждена"
 		if morph==""{title="iMorph не установлен"}else if registeredGame!=game{title="Версия iMorph устарела"}else if !valid{title="Требуется восстановление"}
-		return View{title,"Не удалось проверить сайт. Доступны повторная проверка, Discord и установка из файла.","Повторить проверку","refresh","neutral",true,true,true}
+		return View{title,"Сайт недоступен. Наличие совместимой версии пока неизвестно.","Повторить проверку сайта","refresh","neutral",true,true,true}
 	}
-	return View{"Ожидается обновление", "Совместимая версия не найдена на сайте. Релизы в Discord доступны отдельно.", "Проверить обновления", "refresh", "wait", false, true, true}
+	return View{"Ожидается обновление", "Совместимая версия не найдена на сайте. Релизы в Discord доступны отдельно.", "Проверить наличие версии", "refresh", "wait", false, true, true}
 }
 
 type gameRunView struct { Label, Title string; Ready bool }

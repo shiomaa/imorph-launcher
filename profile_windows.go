@@ -121,6 +121,7 @@ func changeProfile(p gameProfile, ed string) {
 func updateProfileUI() {
 	updateGameIcon(activeProfile,gamePath)
 	requestArtwork(activeProfile.ID)
+	artworkLabel()
 	if profileBtn != 0 {
 		setButton(profileBtn, activeProfile.Label)
 		setButton(editionSelectBtn,activeEdition)
@@ -141,7 +142,7 @@ func updateProfileUI() {
 		}
 	}
 	if hwnd != 0 {
-		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.13.4")
+		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.13.5")
 		user.NewProc("InvalidateRect").Call(hwnd,0,1)
 	}
 }
@@ -292,7 +293,7 @@ func refreshGameIndicator() {
 }
 
 func artworkLabel(){
-	if prefs.DisableArtwork{setButton(artworkToggleBtn,"Тематический фон: выключен")}else{setButton(artworkToggleBtn,"Тематический фон: включён")}
+	if prefs.DisableArtwork{setButton(artworkToggleBtn,"Тематический фон: выключен")}else if artworkFrames[activeProfile.ID]!=nil{setButton(artworkToggleBtn,"Тематический фон: включён")}else if artworkRequested[activeProfile.ID]{setButton(artworkToggleBtn,"Тематический фон: загрузка")}else if artworkErrors[activeProfile.ID]!=""{setButton(artworkToggleBtn,"Тематический фон: не загружен")}else{setButton(artworkToggleBtn,"Тематический фон: включён")}
 }
 func toggleArtwork(){
 	old:=prefs.DisableArtwork

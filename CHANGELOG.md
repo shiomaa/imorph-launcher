@@ -8,6 +8,14 @@
 - Update hosting and production signing configuration not yet provisioned.
 - Full Windows self-update testing pending.
 
+## 0.13.5 — Profile state and artwork recovery
+
+- Cache successful site metadata per game and edition for five minutes in the current session. Local build, hashes, addon and process checks remain independent.
+- Explicit site recheck bypasses the cache; a failed check is retried once per minute while the active home page is open.
+- Clarify the difference between an unavailable source and an unavailable compatible release.
+- Align both selector chevrons on the right.
+- Prefer verified official Midnight/Forever media links; retry artwork on the active page and display download errors in details.
+
 ## 0.13.4 — Update accessibility
 
 - Always-visible, full-width launcher update button in Settings, independent of automatic discovery.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"time"
 	"errors"
 	"testing"
 )
@@ -38,4 +39,25 @@ func TestForeverCurrentAndHistory(t *testing.T){
 	s:=`<h5>Retail</h5><p>WoW 12.1.7.71586 · iMorph v1.5.395</p><h5>Forever</h5><p>WoW 1.60.1.71619&nbsp; · &nbsp;iMorph v1.5.395</p><h5>Classic Titan</h5><p>WoW 3.80.2.71312 · iMorph v1.5.339</p><h5>Forever</h5><p>WoW 1.60.1.71619 · iMorph v1.5.346</p>`
 	r,e:=parseSiteFor(s,"Forever")
 	if e!=nil||len(r)!=2||!hasGame(r,"1.60.1.71619")||bestRelease(r,"1.60.1.71619").Morph!="1.5.395"{t.Fatal(r,e)}
+}
+
+func TestReleaseCacheIndependentAndExpires(t *testing.T){
+	var c releaseCache
+	now:=time.Now()
+	retail:=releaseCacheKey{"retail","Base"}
+	forever:=releaseCacheKey{"forever","Base"}
+	net:=releaseCacheKey{"retail","Net"}
+	r:=[]Release{{Game:"12.1.7.71586",Morph:"1.5.395"}}
+	c.put(retail,r,now)
+	c.put(forever,[]Release{{Game:"1.60.1.71619",Morph:"1.5.395"}},now)
+	c.put(retail,nil,now.Add(time.Second))
+	if v,at,ok:=c.get(retail,now.Add(time.Minute));!ok||v[0].Game!=r[0].Game||!at.Equal(now){t.Fatal(v,at,ok)}
+	if v,_,ok:=c.get(forever,now.Add(time.Minute));!ok||v[0].Game!="1.60.1.71619"{t.Fatal(v,ok)}
+	if _,_,ok:=c.get(net,now);ok{t.Fatal("edition leak")}
+	if _,_,ok:=c.get(retail,now.Add(releaseCacheTTL));ok{t.Fatal("expired entry")}
+	r[0].Game="changed"
+	v,_,_:=c.get(retail,now)
+	v[0].Game="mutated"
+	v,_,_=c.get(retail,now)
+	if v[0].Game!="12.1.7.71586"{t.Fatal(v)}
 }

@@ -50,6 +50,17 @@ var client = &http.Client{Timeout: 8 * time.Second}
 
 func latest() ([]Release, error) { return latestFor(activeProfile,activeEdition) }
 func latestFor(profile gameProfile,edition string) ([]Release,error) {
+	r,e:=fetchLatestFor(profile,edition)
+	if e==nil{siteCache.put(releaseCacheKey{profile.ID,edition},r,time.Now())}
+	return r,e
+}
+var siteCache releaseCache
+func cachedLatestFor(profile gameProfile,edition string,force bool)([]Release,time.Time,bool,error){
+	if !force{if r,at,ok:=siteCache.get(releaseCacheKey{profile.ID,edition},time.Now());ok{return r,at,true,nil}}
+	r,e:=latestFor(profile,edition)
+	return r,time.Now(),false,e
+}
+func fetchLatestFor(profile gameProfile,edition string) ([]Release,error) {
 	req, e := http.NewRequest("GET", website, nil)
 	if e != nil {
 		return nil, e
@@ -644,13 +655,18 @@ type refreshResult struct {
 	files, addonText, archive string
 	addonMissing bool
 	addonErr error
+	checkedAt time.Time
+	cached bool
 }
-var refreshing, refreshAgain bool
+var refreshing, refreshAgain, refreshAgainForce bool
+var nextSiteRetry time.Time
 var refreshResults = make(chan refreshResult,1)
 var reinstallLink,reinstallGame,reinstallMorph string
-func refresh() {
+func refresh(){refreshMode(false)}
+func refreshMode(force bool) {
 	if downloading || launcherBusy {return}
-	if refreshing { refreshAgain=true } 
+	nextSiteRetry=time.Time{}
+	if refreshing { refreshAgain=true;refreshAgainForce=refreshAgainForce||force } 
 	already:=refreshing
 	refreshing=true
 	reinstallLink,reinstallGame,reinstallMorph="","",""
@@ -683,11 +699,13 @@ func refresh() {
 		s:=loadAt(state)
 		g,e:=wowVersionFor(game,profile.ID)
 		var r []Release
-		if e==nil {r,e=latestFor(profile,edition)}
+		var checkedAt time.Time
+		var cached bool
+		if e==nil {r,checkedAt,cached,e=cachedLatestFor(profile,edition,force)}
 		f:=fileCheckAt(s,dir)
 		at,am,ae:=addonStatus(game,s.Files)
 		archive:=findZipFor(g,s,f=="SHA-256 совпадают",edition)
-		refreshResults<-refreshResult{s,g,r,e,f,at,archive,am,ae}
+		refreshResults<-refreshResult{s,g,r,e,f,at,archive,am,ae,checkedAt,cached}
 		user.NewProc("PostMessageW").Call(window,0x8012,0,0)
 	}()
 }
@@ -695,7 +713,7 @@ func finishRefresh(){
 	var result refreshResult
 	select {case result=<-refreshResults: default:return}
 	refreshing=false
-	if refreshAgain {refreshAgain=false;refresh();return}
+	if refreshAgain {force:=refreshAgainForce;refreshAgain,refreshAgainForce=false,false;refreshMode(force);return}
 	s,g,r,e:=result.s,result.g,result.r,result.err
 	displayGame := g
 	if displayGame == "" {
@@ -741,7 +759,8 @@ func finishRefresh(){
 	}
 	lastDetails += "\r\nАддон: " + addonText + "\r\nПапка: " + install
 	if e!=nil{lastDetails+="\r\nПричина проверки: "+e.Error()}
-	textSet(info, lastDetails)
+	if g!=""&&e==nil{lastDetails+="\r\nСайт проверен: "+result.checkedAt.Local().Format("15:04:05");if result.cached{lastDetails+=" (сохранённый результат)"}}
+	textSet(info,lastDetails+"\r\nФон: "+artworkStatus(activeProfile.ID))
 	foundPath = result.archive
 	canLaunch := allowedWithHashes(s, g, r, validFiles)
 	v := viewFor(g, s.Game, s.Morph, validFiles, canLaunch, e == nil, hasGame(r, g), foundPath != "")
@@ -771,6 +790,10 @@ func finishRefresh(){
 			v.Body = "Совместимый архив будет проверен перед установкой."
 		}
 	}
+	if e!=nil&&g!=""&&v.Action=="refresh"{
+		nextSiteRetry=time.Now().Add(time.Minute)
+		v.Body="Сайт: "+siteErrorLabel(e)+". Повторная проверка автоматически через минуту."
+	}
 	currentAction = v.Action
 	switch v.Tone {
 	case "ready":
@@ -795,6 +818,7 @@ func finishRefresh(){
 	siteValueColor=rgb(245,194,104)
 	siteLabel:="Нет совместимой версии"
 	if g=="" {siteLabel="Сборка не определена"} else if e!=nil {siteLabel="Ошибка проверки";siteValueColor=rgb(248,112,127)} else if hasGame(r,g) {siteLabel="Версия доступна";siteValueColor=rgb(99,220,163)}
+	if e==nil&&result.cached&&g!=""{siteLabel+=" · "+result.checkedAt.Local().Format("15:04")}
 	textSet(siteStatusLabel,siteLabel)
 	if v.Action == "launch" {
 		homeAlternatives = []uintptr{reinstallBtn, pasteBtn, foundBtn}
@@ -1303,7 +1327,12 @@ func chooseWow() {
 	refresh()
 }
 func launchChecked() {
-	s, g, r, e := verify()
+	// Recheck local build, file hashes, addon and process on every launch.
+	// Only recent successful site metadata for this exact profile is reused.
+	s:=load()
+	g,e:=wowVersion()
+	var r []Release
+	if e==nil{r,_,_,e=cachedLatestFor(activeProfile,activeEdition,false)}
 	if !allowed(s, g, r) {
 		message("Запуск недоступен: не удалось подтвердить совместимость. Проверь обновления.", 0x10)
 		refresh()
@@ -1349,7 +1378,7 @@ func primary() {
 		detailsOpen = true
 		applyPanels()
 	case "refresh":
-		refresh()
+		refreshMode(true)
 	case "wow":
 		chooseWow()
 	case "register":
@@ -1401,7 +1430,11 @@ func wnd(h, m, w, l uintptr) uintptr {
 	case 0x113: // WM_TIMER: read-only local game status while visible.
 		if w == 43 && !downloading && !launcherBusy { startPassiveUpdate();requestArtwork(activeProfile.ID) }
 		if w == 42 && !downloading && !launcherBusy && modalWindow == 0 && !settingsOpen && !gamePickerOpen {
-			if minimized, _, _ := user.NewProc("IsIconic").Call(hwnd); minimized == 0 { refreshGameIndicator() }
+			if minimized, _, _ := user.NewProc("IsIconic").Call(hwnd); minimized == 0 {
+				refreshGameIndicator()
+				requestArtwork(activeProfile.ID)
+				if !refreshing&&!linkOpen&&!detailsOpen&&!nextSiteRetry.IsZero()&&!time.Now().Before(nextSiteRetry){refreshMode(true)}
+			}
 		}
 		return 0
 	case 0x8003:
@@ -1689,6 +1722,8 @@ func wnd(h, m, w, l uintptr) uintptr {
 			oldFont, _, _ := selectObject.Call(d.DC, font)
 			if d.Hwnd==profileBtn {
 				drawProfileSelector(d,activeProfile,label,fg,fill)
+			} else if d.Hwnd==editionSelectBtn {
+				drawEditionSelector(d,label,fg,fill)
 			} else if d.CtlID >=30 && d.CtlID<=35 {
 				drawGameChoice(d,gameProfiles[int(d.CtlID)-30],label,fg,fill)
 			} else { drawButtonContent(d,label,fg,fill) }
@@ -1737,7 +1772,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.4")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.5")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))

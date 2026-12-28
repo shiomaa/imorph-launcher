@@ -97,3 +97,8 @@ func TestOfflineLocalState(t *testing.T){
 }
 
 func TestOtherClientLabel(t *testing.T){v:=classifyGamePaths([]string{"other.exe"},"wow.exe",true);if v.Ready||v.Label!="Не запущен · другой клиент"{t.Fatal(v)}}
+
+func TestRetryLabelsDistinguishSiteFailureFromWaiting(t *testing.T){
+	if v:=viewFor("1","1","1.5.395",true,false,false,false,false);v.Button!="Повторить проверку сайта"||v.Title!="Совместимость не подтверждена"{t.Fatal(v)}
+	if v:=viewFor("2","1","1.5.395",true,false,true,false,false);v.Button!="Проверить наличие версии"{t.Fatal(v)}
+}

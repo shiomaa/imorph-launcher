@@ -17,3 +17,5 @@ Publisher pages:
 - https://news.blizzard.com/en-us/article/24242436/wow-burning-crusade-classic-anniversary-edition-now-live
 - https://news.blizzard.com/en-gb/article/23317716/taking-your-first-steps-in-world-of-warcraft-classic
 - https://wow.blizzard.cn/news/trr/20260724/43039_1308957.html
+
+0.13.5: Midnight and Forever have additional official publisher media fallbacks. If downloads fail, Details reports HTTP/network/format errors and the active home page retries at most once per 30 seconds. Local JPEG/PNG overrides remain available; no AI assets are used.

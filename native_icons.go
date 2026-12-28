@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"os"
 	"bytes"
+	"fmt"
+	"strings"
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
@@ -252,8 +254,8 @@ func drawGameChoice(d *drawItem, p gameProfile,label string,fg,bg uintptr){
 
 
 var artworkSources=map[string][]string{
-	"retail":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/DPOF74PRSLRG1756855683626.png","https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/GDN9FYR7YK4X1755799666389.png"},
-	"forever":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/t2/T2J3BJNES7241793235431765.png"},
+	"retail":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/GDN9FYR7YK4X1755799666389.png","https://bnetcmsus-a.akamaihd.net/cms/blog_thumbnail/33/333FZSZTWBKX1755721739173.png","https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/DPOF74PRSLRG1756855683626.png"},
+	"forever":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/t2/T2J3BJNES7241793235431765.png","https://bnetcmsus-a.akamaihd.net/cms/blog_thumbnail/vi/VI9AY6LNA97H1790051485653.png"},
 	"mop":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/I5D8YQYY2NKM1753133661363.png"},
 	"anniversary":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/3f/3F7V2QWSSRCK1770317485433.png"},
 	"era":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/3NZ4LNMV3QK61565217358499.jpg"},
@@ -261,11 +263,12 @@ var artworkSources=map[string][]string{
 }
 const maxArtBytes=24<<20
 type artworkFrame struct {w,h int; pixels []uint32}
-type artworkResult struct{id string; frame *artworkFrame}
+type artworkResult struct{id string; frame *artworkFrame; err string}
 var artworkResults=make(chan artworkResult,8)
 var artworkRequested=map[string]bool{}
 var artworkLastTry=map[string]time.Time{}
 var artworkFrames=map[string]*artworkFrame{}
+var artworkErrors=map[string]string{}
 
 func decodeArtwork(b []byte)image.Image{
 	if len(b)==0||len(b)>maxArtBytes{return nil}
@@ -275,22 +278,27 @@ func decodeArtwork(b []byte)image.Image{
 	if e!=nil{return nil}
 	return img
 }
-func loadArtwork(id string)image.Image{
+func loadArtwork(id string)(image.Image,string){
 	dir:=filepath.Join(base,"Artwork")
 	for _,ext:=range []string{".jpg",".png",".jpeg",".cache"}{
 		f,e:=os.Open(filepath.Join(dir,id+ext));if e!=nil{continue}
 		b,e:=io.ReadAll(io.LimitReader(f,maxArtBytes+1));f.Close()
-		if e==nil{if img:=decodeArtwork(b);img!=nil{return img}}
+		if e==nil{if img:=decodeArtwork(b);img!=nil{return img,""}}
 	}
 	c:=http.Client{Timeout:12*time.Second,CheckRedirect:func(req *http.Request,via []*http.Request)error{
 		if len(via)>3||req.URL.Scheme!="https"||(req.URL.Hostname()!="bnetcmsus-a.akamaihd.net"&&req.URL.Hostname()!="nie.res.netease.com"){return http.ErrUseLastResponse}
 		return nil
 	}}
+	var problems []string
 	for _,url:=range artworkSources[id]{
-		res,e:=c.Get(url);if e!=nil{continue}
+		req,e:=http.NewRequest("GET",url,nil);if e!=nil{continue}
+		req.Header.Set("Accept","image/png,image/jpeg")
+		req.Header.Set("User-Agent","Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+		res,e:=c.Do(req);if e!=nil{problems=append(problems,e.Error());continue}
 		b,e:=io.ReadAll(io.LimitReader(res.Body,maxArtBytes+1));res.Body.Close()
-		if e!=nil||res.StatusCode!=200{continue}
-		img:=decodeArtwork(b);if img==nil{continue}
+		if res.StatusCode!=200{problems=append(problems,fmt.Sprintf("HTTP %d",res.StatusCode));continue}
+		if e!=nil{problems=append(problems,e.Error());continue}
+		img:=decodeArtwork(b);if img==nil{problems=append(problems,"Формат или размер изображения не поддерживается: "+res.Header.Get("Content-Type"));continue}
 		if os.MkdirAll(dir,0755)==nil{
 			// Cache downloads separately from user overrides.
 			if f,e:=os.CreateTemp(dir,"artwork-*.tmp");e==nil{
@@ -300,9 +308,10 @@ func loadArtwork(id string)image.Image{
 				_=os.Remove(name)
 			}
 		}
-		return img
+		return img,""
 	}
-	return nil
+	if len(problems)==0{return nil,"Нет доступного оригинального изображения"}
+	return nil,strings.Join(problems,"; ")
 }
 func makeArtworkFrame(img image.Image)*artworkFrame{
 	if img==nil{return nil}
@@ -325,15 +334,18 @@ func requestArtwork(id string){
 	artworkRequested[id]=true
 	artworkLastTry[id]=time.Now()
 	window:=hwnd
-	go func(){artworkResults<-artworkResult{id,makeArtworkFrame(loadArtwork(id))};user.NewProc("PostMessageW").Call(window,0x8013,0,0)}()
+	go func(){img,e:=loadArtwork(id);artworkResults<-artworkResult{id,makeArtworkFrame(img),e};user.NewProc("PostMessageW").Call(window,0x8013,0,0)}()
 }
 func finishArtwork(){
 	select{
 	case result:=<-artworkResults:
 		delete(artworkRequested,result.id)
-		if result.frame!=nil{
-			artworkFrames[result.id]=result.frame
-			if result.id==activeProfile.ID{user.NewProc("RedrawWindow").Call(hwnd,0,0,0x85)}
+		artworkErrors[result.id]=result.err
+		if result.frame!=nil{artworkFrames[result.id]=result.frame}
+		if result.id==activeProfile.ID{
+			textSet(info,lastDetails+"\r\nФон: "+artworkStatus(result.id))
+			artworkLabel()
+			user.NewProc("RedrawWindow").Call(hwnd,0,0,0x185)
 		}
 	default:
 	}
@@ -370,4 +382,21 @@ func drawProfileSelector(d *drawItem,p gameProfile,label string,fg,bg uintptr){
 	drawNativeIcon(d.DC,"chevron",int32(cx),int32(top+(bottom-top-u(18))/2),int32(u(18)),fg,bg)
 	start:=x+icon+u(8)
 	drawSurfaceText(d.DC,label,uiRect{start,top,max(1,cx-start-u(5)),bottom-top},buttonFont,fg,0x8824)
+}
+
+func drawEditionSelector(d *drawItem,label string,fg,bg uintptr){
+	s:=max(1,uiScale)
+	u:=func(v int)int{return max(1,v*s/100)}
+	left,top,right,bottom:=int(d.Rect.Left),int(d.Rect.Top),int(d.Rect.Right),int(d.Rect.Bottom)
+	cx:=right-u(28)
+	drawNativeIcon(d.DC,"chevron",int32(cx),int32(top+(bottom-top-u(18))/2),int32(u(18)),fg,bg)
+	drawSurfaceText(d.DC,label,uiRect{left+u(12),top,max(1,cx-left-u(18)),bottom-top},buttonFont,fg,0x8824)
+}
+
+func artworkStatus(id string)string{
+	if prefs.DisableArtwork{return "Выключен в настройках"}
+	if artworkFrames[id]!=nil{return "Изображение загружено"}
+	if artworkRequested[id]{return "Загрузка изображения"}
+	if e:=artworkErrors[id];e!=""{return e}
+	return "Ожидание загрузки"
 }

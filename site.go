@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
 
 type Release struct {
@@ -124,4 +126,25 @@ func releaseAllowed(r []Release, g, m, source string) bool {
 		}
 	}
 	return published(r, g, m) || source == "discord-manual"
+}
+
+// A session-local cache of successful publisher metadata, isolated by game
+// and edition. It never caches file integrity or the running game state.
+const releaseCacheTTL = 5*time.Minute
+type releaseCacheKey struct { Profile, Edition string }
+type releaseCacheEntry struct { Releases []Release; CheckedAt time.Time }
+type releaseCache struct { mu sync.Mutex; entries map[releaseCacheKey]releaseCacheEntry }
+func(c *releaseCache) put(k releaseCacheKey,r []Release,now time.Time){
+	if len(r)==0{return}
+	c.mu.Lock();defer c.mu.Unlock()
+	if c.entries==nil{c.entries=make(map[releaseCacheKey]releaseCacheEntry)}
+	if old,ok:=c.entries[k];ok&&old.CheckedAt.After(now){return}
+	c.entries[k]=releaseCacheEntry{append([]Release(nil),r...),now}
+}
+func(c *releaseCache) get(k releaseCacheKey,now time.Time)([]Release,time.Time,bool){
+	c.mu.Lock();defer c.mu.Unlock()
+	entry,ok:=c.entries[k]
+	age:=now.Sub(entry.CheckedAt)
+	if !ok||age<0||age>=releaseCacheTTL{return nil,time.Time{},false}
+	return append([]Release(nil),entry.Releases...),entry.CheckedAt,true
 }
