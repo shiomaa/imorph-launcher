@@ -1,0 +1,382 @@
+name: Publish tested 0.14.1 beta
+on:
+  push:
+    branches:
+      - release/0.14.1
+permissions:
+  contents: read
+  actions: read
+jobs:
+  ci-ready:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: shiomaa/imorph-launcher
+      SOURCE_SHA: 30246f1ba0a072c517439b6eeb9384bb521f07ca
+      CI_RUN: '52374916956'
+    steps:
+      - name: Require exact successful source build
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 90); do
+            gh api "repos/$GH_REPO/actions/runs/$CI_RUN" > run.json
+            jq -e --arg sha "$SOURCE_SHA" '.head_sha == $sha and .head_branch == "develop"' run.json
+            if jq -e '.status == "completed"' run.json >/dev/null; then
+              jq -e '.conclusion == "success"' run.json
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
+  publish:
+    needs: [windows-smoke, live-artwork]
+    if: github.repository == 'shiomaa/imorph-launcher'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: shiomaa/imorph-launcher
+      SOURCE_SHA: 30246f1ba0a072c517439b6eeb9384bb521f07ca
+      CI_RUN: '52374916956'
+    steps:
+      - name: Verify the exact successful build and download artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$CI_RUN" > run.json
+          jq -e --arg sha "$SOURCE_SHA" '.conclusion == "success" and .head_sha == $sha and .head_branch == "develop"' run.json
+          gh run download "$CI_RUN" --name windows-x64-development-build --dir dist
+          cd dist
+          test -f iMorphLauncher_Setup_0.14.1.exe
+          test -f iMorphLauncher.exe
+          test -f SHA256SUMS.txt
+          sha256sum --strict -c SHA256SUMS.txt
+      - name: Publish beta only, never overwrite an existing version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v0.14.1-beta >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace assets."
+            exit 1
+          fi
+          gh release create v0.14.1-beta \
+            dist/iMorphLauncher_Setup_0.14.1.exe dist/iMorphLauncher.exe dist/SHA256SUMS.txt \
+            --target "$SOURCE_SHA" --prerelease --latest=false \
+            --title "iMorph Launcher 0.14.1 Beta — Installation dialog" \
+            --notes "Testing preview. Dedicated dark installation dialog replaces the inline dropdown, with descriptive rows, explicit cancellation, and no duplicated primary automatic download. Fixed window, artwork cache, DPI behavior and existing validation are retained. Windows smoke and real artwork checks gate publication. Installer is not Authenticode-signed."
+  windows-smoke:
+    needs: ci-ready
+    if: github.repository == 'shiomaa/imorph-launcher'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: shiomaa/imorph-launcher
+      CI_RUN: '52374916956'
+    steps:
+      - name: Download exact build
+        shell: pwsh
+        run: |
+          gh run download "$env:CI_RUN" --name windows-x64-development-build --dir dist
+          if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+          Get-Content dist/SHA256SUMS.txt | ForEach-Object {
+            $parts = $_ -split '\s+', 2
+            $actual = (Get-FileHash (Join-Path dist $parts[1].Trim()) -Algorithm SHA256).Hash
+            if ($actual -ne $parts[0]) { throw 'Checksum mismatch' }
+          }
+      - name: Smoke test native window without WoW
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force C:/GamingTools | Out-Null
+          '{"Product":"retail","Editions":{},"Paths":{},"DisableArtwork":false}' | Set-Content C:/GamingTools/iMorphLauncherProfiles.json -Encoding ascii
+          # Synthetic solid-color fixtures are used only on the test VM, never distributed.
+          Add-Type -AssemblyName System.Drawing
+          New-Item -ItemType Directory -Force C:/GamingTools/Artwork | Out-Null
+          foreach ($item in @(@{Id='retail';Color='Red'},@{Id='forever';Color='Lime'})) {
+            $bmp = [System.Drawing.Bitmap]::new(480,270)
+            $gfx = [System.Drawing.Graphics]::FromImage($bmp)
+            $gfx.Clear([System.Drawing.Color]::FromName($item.Color))
+            $gfx.Dispose()
+            $bmp.Save(('C:/GamingTools/Artwork/'+$item.Id+'.png'),[System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp.Dispose()
+          }
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class LauncherSmoke {
+            [DllImport("user32.dll", SetLastError=true)]
+            public static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint msg, UIntPtr wp, IntPtr lp, uint flags, uint timeout, out UIntPtr result);
+            [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+            [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hwnd);
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+            [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr h);
+            [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr h, IntPtr dc);
+            [DllImport("gdi32.dll")] public static extern uint GetPixel(IntPtr dc, int x, int y);
+            public static bool Background(IntPtr h, bool green) {
+              RECT r;
+              if (!GetClientRect(h,out r)) return false;
+              IntPtr dc=GetDC(h);
+              if(dc==IntPtr.Zero) return false;
+              uint p=GetPixel(dc,r.Right-5,5);
+              ReleaseDC(h,dc);
+              if(p==0xffffffff) return false;
+              int red=(int)(p&255),g=(int)((p>>8)&255);
+              return green ? g>red+45 : red>g+45;
+            }
+            public static bool CardCorners(IntPtr h) {
+              IntPtr b=GetDlgItem(h,24);
+              IntPtr dc=GetDC(b);
+              if(b==IntPtr.Zero || dc==IntPtr.Zero) return false;
+              uint p=GetPixel(dc,0,0);
+              ReleaseDC(b,dc);
+              return p==0x00302222;
+            }
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern int MapWindowPoints(IntPtr from, IntPtr to, ref RECT r, uint count);
+            [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int height, uint flags);
+            [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h,int cmd);
+            [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+            public static bool ControlsFit(IntPtr h,int[] ids) {
+              RECT c;
+              if(!GetClientRect(h,out c)) return false;
+              MapWindowPoints(h,IntPtr.Zero,ref c,2);
+              foreach(int id in ids) {
+                IntPtr child=GetDlgItem(h,id);
+                RECT r;
+                if(child==IntPtr.Zero||!IsWindowVisible(child)||!GetWindowRect(child,out r))return false;
+                if(r.Left<c.Left||r.Top<c.Top||r.Right>c.Right||r.Bottom>c.Bottom||r.Right<=r.Left||r.Bottom<=r.Top)return false;
+              }
+              return true;
+            }
+            public static bool HasSize(IntPtr h,int width,int height) {
+              RECT r; return GetWindowRect(h,out r)&&Math.Abs(r.Right-r.Left-width)<=2&&Math.Abs(r.Bottom-r.Top-height)<=2;
+            }
+            [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h,uint msg,UIntPtr wp,IntPtr lp);
+            [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls,string title);
+            [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h,uint cmd);
+            [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern int GetWindowLongW(IntPtr h,int index);
+            public static bool FixedStyle(IntPtr h) {
+              return (GetWindowLongW(h,-16)&0x00050000)==0;
+            }
+            public static bool FixedSize(IntPtr h) {
+              uint dpi=GetDpiForWindow(h);
+              return HasSize(h,(int)(900*dpi/96),(int)(560*dpi/96));
+            }
+            public static bool ArtworkCorner(IntPtr h,int id) {
+              IntPtr b=GetDlgItem(h,id);
+              RECT r;
+              if(b==IntPtr.Zero||!GetWindowRect(b,out r))return false;
+              MapWindowPoints(IntPtr.Zero,h,ref r,2);
+              if(r.Left<1)return false;
+              IntPtr childDC=GetDC(b),parentDC=GetDC(h);
+              if(childDC==IntPtr.Zero||parentDC==IntPtr.Zero)return false;
+              uint a=GetPixel(childDC,0,0),c=GetPixel(parentDC,r.Left-1,r.Top);
+              ReleaseDC(b,childDC);ReleaseDC(h,parentDC);
+              if(a==0xffffffff||c==0xffffffff)return false;
+              for(int i=0;i<24;i+=8)if(Math.Abs((int)((a>>i)&255)-(int)((c>>i)&255))>5)return false;
+              return true;
+            }
+            public static bool Command(IntPtr hwnd, int id) {
+              UIntPtr result;
+              return SendMessageTimeoutW(hwnd, 0x111, new UIntPtr((uint)id), GetDlgItem(hwnd,id), 2, 4000, out result) != IntPtr.Zero;
+            }
+          }
+          '@
+          function Wait-Check([scriptblock]$test, [string]$name) {
+            for ($i=0; $i -lt 100; $i++) {
+              if (& $test) { Write-Host "PASS: $name"; return }
+              Start-Sleep -Milliseconds 150
+            }
+            throw "FAIL: $name"
+          }
+          $p = Start-Process (Resolve-Path dist/iMorphLauncher.exe) -PassThru
+          try {
+            Wait-Check { $p.Refresh(); !$p.HasExited -and $p.MainWindowHandle -ne 0 } 'Native window opens'
+            $h = $p.MainWindowHandle
+            function Visible([int]$id) { [LauncherSmoke]::IsWindowVisible([LauncherSmoke]::GetDlgItem($h,$id)) }
+            function Click-Control([int]$id) { if (![LauncherSmoke]::Command($h,$id)) { throw "Window not responding to $id" } }
+            Wait-Check { (Visible 7) -and (Visible 28) } 'Both selectors visible'
+            Wait-Check { [LauncherSmoke]::Background($h,$false) } 'Retail artwork reaches window background'
+            Wait-Check { Visible 38 } 'Offline guide button visible'
+            [LauncherSmoke]::PostMessageW($h,0x111,[UIntPtr]::new([uint32]38),[LauncherSmoke]::GetDlgItem($h,38)) | Out-Null
+            Wait-Check { $g=[LauncherSmoke]::FindWindowW('iMorphStyledMessage106','iMorph Launcher'); $g -ne [IntPtr]::Zero -and [LauncherSmoke]::GetWindow($g,4) -eq $h } 'Guide opens native modal'
+            $g=[LauncherSmoke]::FindWindowW('iMorphStyledMessage106','iMorph Launcher')
+            [LauncherSmoke]::PostMessageW($g,0x10,[UIntPtr]::Zero,[IntPtr]::Zero) | Out-Null
+            Wait-Check { [LauncherSmoke]::IsWindowEnabled($h) } 'Guide closes and returns to main window'
+            Wait-Check { (Visible 26) -and [LauncherSmoke]::IsWindowEnabled([LauncherSmoke]::GetDlgItem($h,26)) } 'Installation action is available'
+            [LauncherSmoke]::PostMessageW($h,0x111,[UIntPtr]::new([uint32]26),[LauncherSmoke]::GetDlgItem($h,26)) | Out-Null
+            Wait-Check { $g=[LauncherSmoke]::FindWindowW('iMorphStyledMessage106','iMorph Launcher'); $g -ne [IntPtr]::Zero -and [LauncherSmoke]::GetWindow($g,4) -eq $h -and [LauncherSmoke]::ControlsFit($g,[int[]]@(202,203,101)) -and [LauncherSmoke]::FixedSize($h) } 'Installation modal contains MEGA, ZIP and Close'
+            $g=[LauncherSmoke]::FindWindowW('iMorphStyledMessage106','iMorph Launcher')
+            [LauncherSmoke]::PostMessageW($g,0x10,[UIntPtr]::Zero,[IntPtr]::Zero) | Out-Null
+            Wait-Check { [LauncherSmoke]::IsWindowEnabled($h) -and !(Visible 19) -and !(Visible 9) -and !(Visible 17) } 'Closing installation modal performs no action and reveals no inline menu'
+            [LauncherSmoke]::PostMessageW($h,0x111,[UIntPtr]::new([uint32]26),[LauncherSmoke]::GetDlgItem($h,26)) | Out-Null
+            Wait-Check { $g=[LauncherSmoke]::FindWindowW('iMorphStyledMessage106','iMorph Launcher'); $g -ne [IntPtr]::Zero -and [LauncherSmoke]::IsWindowVisible([LauncherSmoke]::GetDlgItem($g,202)) } 'Installation modal reopens'
+            $g=[LauncherSmoke]::FindWindowW('iMorphStyledMessage106','iMorph Launcher')
+            [LauncherSmoke]::PostMessageW($g,0x111,[UIntPtr]::new([uint32]202),[LauncherSmoke]::GetDlgItem($g,202)) | Out-Null
+            Wait-Check { (Visible 19) -and (Visible 20) -and !(Visible 26) -and [LauncherSmoke]::FixedSize($h) } 'MEGA choice opens existing link entry in fixed window'
+            Click-Control 20
+            Wait-Check { !(Visible 19) -and (Visible 26) -and [LauncherSmoke]::FixedSize($h) } 'Cancel link returns to unchanged home'
+
+            Click-Control 7
+            Wait-Check { Visible 31 } 'Game list opens'
+            Click-Control 31
+            Wait-Check { $p.Refresh(); $p.MainWindowTitle -like '*Forever*' -and !(Visible 31) -and (Visible 7) } 'Game selection closes and updates title'
+            Wait-Check { [LauncherSmoke]::Background($h,$true) } 'Forever artwork replaces Retail background'
+            Click-Control 28
+            Wait-Check { (Visible 21) -and (Visible 22) -and (Visible 23) -and [LauncherSmoke]::ControlsFit($h,[int[]]@(21,22,23)) } 'All three edition cards fit the window'
+            Click-Control 22
+            Wait-Check { !(Visible 22) -and (Visible 28) -and ((Get-Content C:/GamingTools/iMorphLauncherProfiles.json -Raw | ConvertFrom-Json).Editions.forever -eq 'Net') } 'Variant saved and menu closes'
+            Click-Control 11
+            Wait-Check { (Visible 10) -and !(Visible 29) -and !(Visible 7) } 'Single Discord entry'
+            [LauncherSmoke]::PostMessageW($h,0x111,[UIntPtr]::new([uint32]10),[LauncherSmoke]::GetDlgItem($h,10)) | Out-Null
+            Wait-Check { $g=[LauncherSmoke]::FindWindowW('iMorphStyledMessage106','iMorph Launcher'); $g -ne [IntPtr]::Zero -and [LauncherSmoke]::GetWindow($g,4) -eq $h -and [LauncherSmoke]::IsWindowVisible([LauncherSmoke]::GetDlgItem($g,101)) -and [LauncherSmoke]::IsWindowVisible([LauncherSmoke]::GetDlgItem($g,102)) } 'Discord opens native two-action modal'
+            $g=[LauncherSmoke]::FindWindowW('iMorphStyledMessage106','iMorph Launcher')
+            [LauncherSmoke]::PostMessageW($g,0x10,[UIntPtr]::Zero,[IntPtr]::Zero) | Out-Null
+            Wait-Check { [LauncherSmoke]::IsWindowEnabled($h) -and (Visible 10) } 'Discord closes without action'
+            Wait-Check { Visible 24 } 'Update button always visible in Settings'
+            Wait-Check { [LauncherSmoke]::IsWindowEnabled([LauncherSmoke]::GetDlgItem($h,24)) } 'Manual update button enabled'
+            Wait-Check { [LauncherSmoke]::CardCorners($h) } 'Update button corner matches settings card'
+            Click-Control 27
+            Wait-Check { (Visible 7) -and (Visible 28) -and !(Visible 24) } 'Return home; update button only in Settings'
+            for ($n=0; $n -lt 12; $n++) {
+              Click-Control 11
+              Click-Control 27
+            }
+            Start-Sleep -Milliseconds 250
+            Wait-Check { (Visible 7) -and (Visible 28) -and !(Visible 24) -and [LauncherSmoke]::IsWindowEnabled($h) -and [LauncherSmoke]::ControlsFit($h,[int[]]@(7,28,5,11,27,14,38)) } 'Rapid navigation ends on responsive home'
+            Click-Control 11
+            Start-Sleep -Milliseconds 250
+            Wait-Check { (Visible 24) -and !(Visible 7) -and [LauncherSmoke]::ControlsFit($h,[int[]]@(6,10,16,24,36,37,11,27)) } 'Settings stable after rapid navigation'
+            Click-Control 27
+            Start-Sleep -Milliseconds 250
+            Click-Control 7
+            Wait-Check { Visible 30 } 'Retail choice available again'
+            Click-Control 30
+            Wait-Check { $p.Refresh(); $p.MainWindowTitle -like '*Retail*' -and !(Visible 30) } 'Retail selection restored'
+            Wait-Check { [LauncherSmoke]::Background($h,$false) } 'Retail cached artwork restored'
+            Wait-Check { [LauncherSmoke]::FixedStyle($h) -and [LauncherSmoke]::FixedSize($h) } 'Fixed 900x560 logical window, no maximize or resize style'
+            [LauncherSmoke]::PostMessageW($h,0x112,[UIntPtr]::new([uint32]0xf030),[IntPtr]::Zero) | Out-Null
+            Start-Sleep -Milliseconds 250
+            Wait-Check { ![LauncherSmoke]::IsZoomed($h) -and [LauncherSmoke]::FixedSize($h) } 'Maximize command ignored'
+            [LauncherSmoke]::PostMessageW($h,0x111,[UIntPtr]::new([uint32]14),[LauncherSmoke]::GetDlgItem($h,14)) | Out-Null
+            Wait-Check { $g=[LauncherSmoke]::FindWindowW('iMorphStyledMessage106','iMorph Launcher'); $g -ne [IntPtr]::Zero -and [LauncherSmoke]::GetWindow($g,4) -eq $h -and [LauncherSmoke]::FixedSize($h) } 'Details modal leaves main window size unchanged'
+            $g=[LauncherSmoke]::FindWindowW('iMorphStyledMessage106','iMorph Launcher')
+            [LauncherSmoke]::PostMessageW($g,0x10,[UIntPtr]::Zero,[IntPtr]::Zero) | Out-Null
+            Wait-Check { [LauncherSmoke]::IsWindowEnabled($h) } 'Details closes'
+            Click-Control 11
+            Start-Sleep -Milliseconds 250
+            Wait-Check { [LauncherSmoke]::FixedSize($h) -and [LauncherSmoke]::ControlsFit($h,[int[]]@(6,10,16,24,36,37,11,27)) } 'Settings fit unchanged fixed window'
+            Click-Control 36
+            Wait-Check { (Get-Content C:/GamingTools/iMorphLauncherProfiles.json -Raw | ConvertFrom-Json).DisableArtwork -eq $true } 'Background switch turns off'
+            Click-Control 36
+            Wait-Check { (Get-Content C:/GamingTools/iMorphLauncherProfiles.json -Raw | ConvertFrom-Json).DisableArtwork -eq $false -and [LauncherSmoke]::Background($h,$false) } 'Background switch restores artwork'
+            Wait-Check { [LauncherSmoke]::ArtworkCorner($h,11) } 'Navigation corner matches actual artwork'
+            Click-Control 27
+            Start-Sleep -Milliseconds 250
+            Wait-Check { [LauncherSmoke]::FixedSize($h) -and [LauncherSmoke]::ControlsFit($h,[int[]]@(7,28,5,11,27,14,38)) } 'Home fits fixed window after settings'
+          } finally {
+            if (!$p.HasExited) { $p.CloseMainWindow() | Out-Null; if (!$p.WaitForExit(5000)) { Stop-Process -Id $p.Id -Force } }
+          }
+
+      - name: Test real installer handoff from previous public beta
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $oldDir = Join-Path $env:RUNNER_TEMP 'launcher-update-test'
+          New-Item -ItemType Directory -Force $oldDir | Out-Null
+          gh release download v0.14.0-beta --pattern iMorphLauncher.exe --dir "$oldDir"
+          if ($LASTEXITCODE -ne 0) { throw 'Previous binary download failed' }
+          $target = Join-Path $oldDir 'iMorphLauncher.exe'
+          if ((Get-FileHash $target -Algorithm SHA256).Hash -ne 'a6df0dc23f47bd6be2086cad8119406ee8ffa73781944f1dcec0bd5a59c76eeb') { throw 'Previous binary hash mismatch' }
+          $expected = (Get-FileHash dist/iMorphLauncher.exe -Algorithm SHA256).Hash
+          $old = Start-Process $target -PassThru
+          $setup = $null
+          try {
+            for ($i=0; $i -lt 100; $i++) {
+              $old.Refresh()
+              if ($old.MainWindowHandle -ne 0) { break }
+              Start-Sleep -Milliseconds 150
+            }
+            if ($old.MainWindowHandle -eq 0 -or $old.MainWindowTitle -notlike '*0.14.0*') { throw 'Previous version did not open' }
+            $setup = Start-Process (Resolve-Path dist/iMorphLauncher_Setup_0.14.1.exe) -ArgumentList @('--self-update',('"' + $oldDir + '"'),[string]$old.Id,'0.14.1') -PassThru
+            $old.CloseMainWindow() | Out-Null
+            if (!$old.WaitForExit(10000)) { throw 'Previous launcher did not close' }
+            if (!$setup.WaitForExit(35000)) { throw 'Installer handoff did not finish' }
+            if ((Get-FileHash $target -Algorithm SHA256).Hash -ne $expected) { throw 'Installed binary hash mismatch' }
+            $new = $null
+            for ($i=0; $i -lt 100; $i++) {
+              $new = Get-Process iMorphLauncher -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like '*0.14.1*' -and $_.Path -eq $target } | Select-Object -First 1
+              if ($null -ne $new) { break }
+              Start-Sleep -Milliseconds 150
+            }
+            if ($null -eq $new) { throw 'New launcher did not reopen' }
+            Write-Host 'PASS: Actual 0.14.0 to 0.14.1 installer replaces executable and restarts launcher'
+          } finally {
+            if (!$old.HasExited) { Stop-Process -Id $old.Id -Force }
+            if ($null -ne $setup -and !$setup.HasExited) { Stop-Process -Id $setup.Id -Force }
+            Get-Process iMorphLauncher -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $target } | ForEach-Object { $_.CloseMainWindow() | Out-Null; if (!$_.WaitForExit(5000)) { Stop-Process -Id $_.Id -Force } }
+          }
+
+  live-artwork:
+    needs: ci-ready
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: shiomaa/imorph-launcher
+      CI_RUN: '52374916956'
+    steps:
+      - name: Download verified launcher
+        shell: pwsh
+        run: |
+          gh run download "$env:CI_RUN" --name windows-x64-development-build --dir dist
+          if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+          Get-Content dist/SHA256SUMS.txt | ForEach-Object {
+            $parts = $_ -split '\s+', 2
+            if ((Get-FileHash (Join-Path dist $parts[1].Trim()) -Algorithm SHA256).Hash -ne $parts[0]) { throw 'Checksum mismatch' }
+          }
+      - name: Test real default artwork on a clean Windows profile
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force C:/GamingTools | Out-Null
+          if (Test-Path C:/GamingTools/Artwork) { Remove-Item C:/GamingTools/Artwork -Recurse -Force }
+          '{"Product":"retail","Editions":{},"Paths":{},"DisableArtwork":false}' | Set-Content C:/GamingTools/iMorphLauncherProfiles.json -Encoding ascii
+          Add-Type -AssemblyName System.Drawing
+          $ids=@('retail','forever','mop','anniversary','era','titan')
+          $verified=@{}
+          $p=Start-Process (Resolve-Path dist/iMorphLauncher.exe) -PassThru
+          try {
+            for ($i=0; $i -lt 420; $i++) {
+              if ($p.HasExited) { throw 'Launcher exited while preparing artwork' }
+              foreach ($id in $ids) {
+                if ($verified.ContainsKey($id)) { continue }
+                $file=Get-ChildItem C:/GamingTools/Artwork -Filter "$id.download.*" -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($null -ne $file) {
+                  try {
+                    $img=[System.Drawing.Image]::FromFile($file.FullName)
+                    try {
+                      if ($img.Width -lt 640 -or $img.Height -lt 360) { throw 'Artwork dimensions too small' }
+                      Write-Host "PASS: $id official artwork downloaded: $($img.Width)x$($img.Height), $($file.Length) bytes"
+                      $verified[$id]=$true
+                    } finally { $img.Dispose() }
+                  } catch { Write-Host "Image validation: $_" }
+                }
+              }
+              if ($verified.Count -eq $ids.Count) { break }
+              Start-Sleep -Seconds 1
+            }
+            $missing=@($ids | Where-Object { !$verified.ContainsKey($_) })
+            if ($missing.Count -gt 0) { throw "Default artwork not downloaded: $($missing -join ', ')" }
+            Write-Host 'PASS: All six real publisher backgrounds downloaded and saved without manual import'
+          } finally {
+            if (!$p.HasExited) { $p.CloseMainWindow() | Out-Null; if (!$p.WaitForExit(5000)) { Stop-Process -Id $p.Id -Force } }
+          }
