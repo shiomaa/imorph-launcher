@@ -1,0 +1,46 @@
+name: Publish tested 0.13.2 beta
+on:
+  push:
+    branches:
+      - release/0.13.2
+permissions:
+  contents: read
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'shiomaa/imorph-launcher'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: shiomaa/imorph-launcher
+      SOURCE_SHA: c3e5f346f4355ccef01be74d5f065dfaa483b732
+      CI_RUN: '52337963803'
+    steps:
+      - name: Verify the exact successful build and download artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$CI_RUN" > run.json
+          jq -e --arg sha "$SOURCE_SHA" '.conclusion == "success" and .head_sha == $sha and .head_branch == "develop"' run.json
+          gh run download "$CI_RUN" --name windows-x64-development-build --dir dist
+          cd dist
+          test -f iMorphLauncher_Setup_0.13.2.exe
+          test -f iMorphLauncher.exe
+          test -f SHA256SUMS.txt
+          sha256sum --strict -c SHA256SUMS.txt
+      - name: Publish beta only, never overwrite an existing version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v0.13.2-beta >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace assets."
+            exit 1
+          fi
+          gh release create v0.13.2-beta \
+            dist/iMorphLauncher_Setup_0.13.2.exe dist/iMorphLauncher.exe dist/SHA256SUMS.txt \
+            --target "$SOURCE_SHA" --prerelease --latest=false \
+            --title "iMorph Launcher 0.13.2 Beta" \
+            --notes "Testing preview. Removed duplicate actions; asynchronous compatibility refresh; automatic launcher-update discovery; improved wide-window layout, clearer game selector, larger local icon resources and official Midnight artwork (downloaded locally). Automated tests and Windows x64 cross-compilation passed. Actual Windows rendering and end-to-end self-update still require manual validation. Installer is not Authenticode-signed; the default update channel trusts GitHub SHA-256 metadata, not an independent release signature. No original iMorph binaries are included."
