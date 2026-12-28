@@ -2,7 +2,7 @@ package main
 
 // All measurements are logical client pixels at the existing system DPI.
 const minClientWidth = 600
-const baseClientHeight = 322
+const baseClientHeight = 410
 const maxContentWidth = 900 // preferred content width at 96 DPI
 
 type uiRect struct{ X, Y, W, H int }
@@ -10,7 +10,7 @@ type uiLayout struct{ width, x, y, scale int }
 
 func panelExtra(settings, details, link bool) int {
 	if settings {
-		return 200
+		return 0
 	}
 	if details {
 		return 245
@@ -55,5 +55,25 @@ func (l uiLayout) secondary(i, n int) uiRect {
 		width = 196
 	}
 	x := (644-n*(width+8)+8)/2 + i*(width+8)
-	return l.place(uiRect{x, 236, width, 34})
+	return l.place(uiRect{x, 370, width, 34})
+}
+
+type shellLayout struct {
+	content uiLayout
+	sidebar bool
+	home, settings uiRect
+}
+
+func makeShellLayout(w, h, extra, dpi int) shellLayout {
+	dpi = max(96, dpi)
+	if w >= 820*dpi/96 {
+		nav := 154*dpi/96
+		l := makeLayoutForDPI(w-nav, h, extra, dpi)
+		l.x += nav
+		return shellLayout{l, true,
+			uiRect{l.x-nav, l.y+58*l.scale/100, nav-12*dpi/96, 38*l.scale/100},
+			uiRect{l.x-nav, l.y+104*l.scale/100, nav-12*dpi/96, 38*l.scale/100}}
+	}
+	l := makeLayoutForDPI(w,h,extra,dpi)
+	return shellLayout{l,false,l.place(uiRect{340,10,136,34}),l.place(uiRect{488,10,136,34})}
 }

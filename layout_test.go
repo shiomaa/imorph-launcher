@@ -41,13 +41,13 @@ func TestResponsiveLayout(t *testing.T) {
 			}
 		}
 	}
-	if makeLayout(1000, 500, 0).place(uiRect{58, 177, 528, 47}).W <= makeLayout(644, 322, 0).place(uiRect{58, 177, 528, 47}).W {
+	if makeLayout(1000, 500, 0).place(uiRect{58, 177, 528, 47}).W <= makeLayout(644, baseClientHeight, 0).place(uiRect{58, 177, 528, 47}).W {
 		t.Fatal("width does not increase")
 	}
 }
 
 func TestFullscreenKeepsReadableTypographyAndBoundedWidth(t *testing.T) {
-	small := makeLayout(644, 322, 0)
+	small := makeLayout(644, baseClientHeight, 0)
 	large := makeLayout(2560, 1380, 0)
 	if small.scale != 100 || large.scale != 100 {
 		t.Fatalf("unexpected scales %d %d", small.scale, large.scale)
@@ -90,7 +90,21 @@ func TestSeparatePagesFit(t *testing.T) {
 			}
 		}
 	}
-	if panelExtra(true, false, false) != 200 {
+	if panelExtra(true, false, false) != 0 {
 		t.Fatal("wrong settings page height")
+	}
+}
+
+func TestAdaptiveNavigation(t *testing.T) {
+	for _, dpi := range []int{96, 144, 192} {
+		for _, logicalWidth := range []int{644, 820, 1200, 2560} {
+			w,h := logicalWidth*dpi/96, 800*dpi/96
+			s := makeShellLayout(w,h,125,dpi)
+			if s.sidebar != (logicalWidth >= 820) { t.Fatalf("unexpected sidebar: %+v",s) }
+			for _,r := range []uiRect{s.home,s.settings,s.content.place(uiRect{20,55,604,58}),s.content.place(uiRect{20,480,604,40})} {
+				if r.X < 0 || r.Y < 0 || r.X+r.W > w || r.Y+r.H > h { t.Fatalf("out of bounds: %+v",r) }
+			}
+			if s.sidebar && s.settings.X+s.settings.W >= s.content.x { t.Fatal("sidebar overlaps content") }
+		}
 	}
 }

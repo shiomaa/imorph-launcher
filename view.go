@@ -1,5 +1,7 @@
 package main
 
+import ("path/filepath"; "strings"; "fmt")
+
 // Presentation is deliberately independent of Windows and network I/O.
 type View struct {
 	Title, Body, Button, Action, Tone string
@@ -32,4 +34,14 @@ func viewFor(game, registeredGame, morph string, valid, allowed, siteOK, siteHas
 		return View{"Не удалось проверить версию", "Проверка сайта не завершена. Доступны повторная проверка и релизы в Discord.", "Повторить проверку", "refresh", "neutral", true, true, true}
 	}
 	return View{"Ожидается обновление", "Совместимая версия не найдена на сайте. Релизы в Discord доступны отдельно.", "Проверить обновления", "refresh", "wait", false, true, true}
+}
+
+type gameRunView struct { Label, Title string; Ready bool }
+
+func classifyGamePaths(paths []string, selected string, verified bool) gameRunView {
+	if !verified { return gameRunView{"Не удалось определить","Не удалось определить клиент",false} }
+	if len(paths)==0 { return gameRunView{"Не запущен","Ожидание запуска игры",false} }
+	if len(paths)>1 { return gameRunView{fmt.Sprintf("%d клиента",len(paths)),"Запущено несколько клиентов",false} }
+	if selected=="" || !strings.EqualFold(filepath.Clean(paths[0]),filepath.Clean(selected)) { return gameRunView{"Другой клиент","Выбранный клиент не запущен",false} }
+	return gameRunView{"Запущен","Готов к запуску",true}
 }

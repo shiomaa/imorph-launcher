@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"unsafe"
 )
 
 const profileConfig = base + `\iMorphLauncherProfiles.json`
@@ -117,7 +119,7 @@ func changeProfile(p gameProfile, ed string) {
 }
 func updateProfileUI() {
 	if profileBtn != 0 {
-		setButton(profileBtn, activeProfile.Short+" · "+activeEdition)
+		setButton(profileBtn, activeProfile.Label+" · "+activeEdition)
 	}
 	if gameSelectBtn != 0 {
 		setButton(gameSelectBtn, "Игра: "+activeProfile.Label)
@@ -135,7 +137,7 @@ func updateProfileUI() {
 		}
 	}
 	if hwnd != 0 {
-		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.12")
+		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.13 (preview)")
 	}
 }
 func gameMenu() {
@@ -147,6 +149,10 @@ func gameMenu() {
 	detailsOpen = false
 	linkOpen = false
 	gamePickerOpen = true
+	updateGameChoices()
+	applyPanels()
+}
+func updateGameChoices() {
 	for i, p := range gameProfiles {
 		label := p.Label
 		if p.ID == activeProfile.ID {
@@ -159,7 +165,6 @@ func gameMenu() {
 		}
 		setButton(gameChoiceButtons[i], label)
 	}
-	applyPanels()
 }
 func pickGame(i int) {
 	if !gamePickerOpen || i < 0 || i >= len(gameProfiles) {
@@ -170,10 +175,9 @@ func pickGame(i int) {
 	if ed == "" {
 		ed = "Base"
 	}
-	gamePickerOpen = false
-	settingsOpen = pickerFromSettings
-	applyPanels()
 	changeProfile(p, ed)
+	updateGameChoices()
+	applyPanels()
 }
 func selectedChoice(h uintptr) bool {
 	if h == editionBaseBtn {
@@ -212,4 +216,57 @@ func singleGameRunning() error {
 		return fmt.Errorf("Открой только выбранный клиент (%s). Не удалось подтвердить единственный подходящий запущенный WoW.", activeProfile.Short)
 	}
 	return nil
+}
+
+// Read-only OS process enumeration. This is a display hint; the existing
+// singleGameRunning guard still independently validates before launch.
+type gameProcessEntry struct {
+	Size, Usage, PID uint32
+	Heap uintptr
+	Module, Threads, Parent uint32
+	Priority int32
+	Flags uint32
+	Exe [260]uint16
+}
+func runningGamePaths() ([]string, bool) {
+	snapshot,_,_ := kernel.NewProc("CreateToolhelp32Snapshot").Call(2,0)
+	if snapshot == 0 || snapshot == ^uintptr(0) { return nil,false }
+	closeHandle := kernel.NewProc("CloseHandle")
+	defer closeHandle.Call(snapshot)
+	entry := gameProcessEntry{Size:uint32(unsafe.Sizeof(gameProcessEntry{}))}
+	first := kernel.NewProc("Process32FirstW")
+	next := kernel.NewProc("Process32NextW")
+	ok,_,_ := first.Call(snapshot,uintptr(unsafe.Pointer(&entry)))
+	if ok == 0 { return nil,false }
+	var paths []string
+	for {
+		name := syscall.UTF16ToString(entry.Exe[:])
+		if strings.EqualFold(name,"Wow.exe") || strings.EqualFold(name,"WowClassic.exe") {
+			h,_,_ := kernel.NewProc("OpenProcess").Call(0x1000,0,uintptr(entry.PID))
+			if h == 0 { return nil,false }
+			var buf [32768]uint16
+			n := uint32(len(buf))
+			success,_,_ := kernel.NewProc("QueryFullProcessImageNameW").Call(h,0,uintptr(unsafe.Pointer(&buf[0])),uintptr(unsafe.Pointer(&n)))
+			closeHandle.Call(h)
+			if success == 0 || n == 0 || n > uint32(len(buf)) { return nil,false }
+			paths = append(paths,syscall.UTF16ToString(buf[:n]))
+		}
+		ok,_,err := next.Call(snapshot,uintptr(unsafe.Pointer(&entry)))
+		if ok == 0 {
+			if err != syscall.Errno(18) { return nil,false }
+			return paths,true
+		}
+	}
+}
+func refreshGameIndicator() {
+	if gameStatusLabel == 0 { return }
+	paths,ok := runningGamePaths()
+	state := classifyGamePaths(paths,gamePath,ok)
+	textSet(gameStatusLabel,"World of Warcraft: "+state.Label)
+	if currentAction == "launch" && !downloading && !launcherBusy {
+		enabled := uintptr(0)
+		if state.Ready { enabled=1 }
+		enable.Call(launchBtn,enabled)
+		if state.Ready { textSet(statusLabel,"Готов к запуску") } else { textSet(statusLabel,state.Title) }
+	}
 }

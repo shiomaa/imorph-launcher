@@ -81,14 +81,17 @@ func arrange() {
 	if r.Right <= 0 || r.Bottom <= 0 {
 		return
 	}
-	l := makeLayoutForDPI(int(r.Right), int(r.Bottom), currentExtra(), windowDPI(hwnd))
+	shell := makeShellLayout(int(r.Right), int(r.Bottom), currentExtra(), windowDPI(hwnd))
+	l := shell.content
 	setScaledFonts(l.scale)
 	for h, base := range controlRects {
-		if h == siteBtn || h == discordBtn || h == foundBtn || h == pasteBtn {
+		if h == siteBtn || h == discordBtn || h == foundBtn || h == pasteBtn || h == reinstallBtn || h == homeBtn || h == settingsBtn {
 			continue
 		}
 		positionControl(h, l.place(base))
 	}
+	positionControl(homeBtn, shell.home)
+	positionControl(settingsBtn, shell.settings)
 	for i, h := range secondaryControls {
 		positionControl(h, l.secondary(i, len(secondaryControls)))
 	}

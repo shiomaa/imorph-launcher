@@ -48,10 +48,13 @@ func buttonIcon(h uintptr) string {
 	case 24:
 		return "download"
 	case 11:
-		if settingsOpen || gamePickerOpen {
-			return "close"
-		}
 		return "settings"
+	case 25:
+		return "download"
+	case 26:
+		return "chevron"
+	case 27:
+		return "home"
 	case 12:
 		return "window"
 	case 14:
@@ -102,6 +105,9 @@ func drawNativeIcon(dc uintptr, kind string, x, y, size int32, color, bg uintptr
 		strokes = append(strokes, iconStroke{pts: []vec2{{float64(a), float64(b)}, {float64(c), float64(d)}}, circle: true})
 	}
 	switch kind {
+	case "home":
+		line(3, 11, 12, 3, 21, 11)
+		line(6, 10, 6, 21, 10, 21, 10, 15, 14, 15, 14, 21, 18, 21, 18, 10)
 	case "chevron":
 		line(5, 9, 12, 16, 19, 9)
 	case "play":

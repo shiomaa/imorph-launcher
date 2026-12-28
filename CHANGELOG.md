@@ -8,6 +8,14 @@
 - Update hosting and production signing configuration not yet provisioned.
 - Full Windows self-update testing pending.
 
+## 0.13 — development preview
+
+- Adaptive home/settings navigation and game/variant selection page.
+- Contextual installation alternatives on the home screen.
+- Separate read-only game-process indicator; ambiguous launches remain blocked.
+- DPI-based resizing, neutral status wording, and updated portable tests.
+- Windows runtime validation pending; official game icons, final banner design and persisted window geometry not included.
+
 ## Next
 
 - Simplified Fluent Gaming interface with one main action and contextual alternative installation methods.

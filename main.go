@@ -517,6 +517,9 @@ var linkControls []uintptr
 var linkEdit, linkError, linkConfirmBtn, linkCancelBtn, settingsPasteBtn, settingsZipBtn uintptr
 var linkEditBrush uintptr
 var detailsBtn, siteBtn, checkSettingsBtn uintptr
+var homeBtn, alternateBtn, reinstallBtn, gameStatusLabel, morphStatusLabel uintptr
+var alternativesOpen bool
+var homeAlternatives []uintptr
 var currentAction string
 var lastDetails string
 var statusColor uintptr = 0xD6B6A0
@@ -628,7 +631,11 @@ func refresh() {
 	textSet(foundLabel, "Проверяем установленную игру и файлы iMorph.")
 	statusColor = rgb(166, 169, 193)
 	secondaryControls = nil
-	for _, h := range []uintptr{siteBtn, discordBtn, foundBtn, pasteBtn} {
+	homeAlternatives = nil
+	alternativesOpen = false
+	setButton(alternateBtn, "Другие способы установки")
+	textSet(morphStatusLabel, "iMorph: проверка…")
+	for _, h := range []uintptr{siteBtn, discordBtn, foundBtn, pasteBtn, reinstallBtn} {
 		showControl(h, false)
 	}
 	user.NewProc("RedrawWindow").Call(hwnd, 0, 0, 0x185)
@@ -718,28 +725,21 @@ func refresh() {
 	textSet(foundLabel, v.Body)
 	setButton(launchBtn, v.Button)
 	enable.Call(launchBtn, 1)
-	// Only show secondary actions relevant to the current situation, centred as a group.
-	links := []uintptr{}
-	if v.Site && !v.Discord {
-		links = append(links, siteBtn)
+	if canLaunch {
+		textSet(morphStatusLabel, "iMorph: совместим по данным проверки")
+	} else if s.Morph == "" {
+		textSet(morphStatusLabel, "iMorph: не установлен или не зарегистрирован")
+	} else {
+		textSet(morphStatusLabel, "iMorph: совместимость не подтверждена")
 	}
-	if v.Discord {
-		links = append(links, discordBtn)
+	if v.Action == "launch" {
+		homeAlternatives = []uintptr{reinstallBtn, pasteBtn, foundBtn}
+	} else if g != "" {
+		if v.Discord { homeAlternatives = append(homeAlternatives, discordBtn) } else if v.Site { homeAlternatives = append(homeAlternatives, siteBtn) }
+		homeAlternatives = append(homeAlternatives, pasteBtn, foundBtn)
 	}
-	if v.ManualFile {
-		links = append(links, pasteBtn, foundBtn)
-	}
-	secondaryControls = links
-	for _, h := range links {
-		if h == pasteBtn {
-			if len(links) == 2 {
-				setButton(h, "Вставить ссылку")
-			} else {
-				setButton(h, "Вставить ссылку")
-			}
-		}
-		showControl(h, !settingsOpen && !gamePickerOpen)
-	}
+	syncAlternatives()
+	refreshGameIndicator()
 	arrange()
 	invalidate(statusLabel)
 	invalidate(foundLabel)
@@ -994,7 +994,7 @@ func startDownload(link, g, m string) {
 	downloadCancelled = false
 	downloadPercent = 0
 	statusColor = rgb(147, 181, 255)
-	for _, b := range []uintptr{settingsBtn, detailsBtn, siteBtn, discordBtn, foundBtn, pasteBtn, profileBtn} {
+	for _, b := range []uintptr{settingsBtn, homeBtn, alternateBtn, reinstallBtn, detailsBtn, siteBtn, discordBtn, foundBtn, pasteBtn, profileBtn} {
 		enable.Call(b, 0)
 	}
 	for _, b := range settingsControls {
@@ -1128,19 +1128,52 @@ func keepLabel() {
 		setButton(keepBtn, "После запуска: закрыть лаунчер")
 	}
 }
-func applyPanels() {
+func syncAlternatives() {
 	home := !settingsOpen && !gamePickerOpen
-	for _, h := range []uintptr{statusLabel, foundLabel, launchBtn, profileBtn, detailsBtn} {
-		showControl(h, home)
+	secondaryControls = nil
+	for _, h := range []uintptr{siteBtn, discordBtn, foundBtn, pasteBtn, reinstallBtn} {
+		showControl(h,false)
 	}
-	for _, h := range []uintptr{siteBtn, discordBtn, foundBtn, pasteBtn} {
-		showControl(h, false)
-	}
-	if home {
-		for _, h := range secondaryControls {
-			showControl(h, true)
+	for _, h := range homeAlternatives {
+		if alternativesOpen || h == discordBtn {
+			secondaryControls = append(secondaryControls,h)
+			showControl(h,home)
 		}
 	}
+	label := "Другие способы установки"
+	if currentAction == "launch" { label = "Переустановка iMorph" }
+	if alternativesOpen { label = "Скрыть способы установки" }
+	setButton(alternateBtn,label)
+	showControl(alternateBtn,home && len(homeAlternatives)>0)
+	arrange()
+}
+
+func reinstallFromSite() {
+	if downloading || launcherBusy { return }
+	if message("Переустановить iMorph с сайта? Существующие файлы будут проверены перед заменой.", 0x24) != 6 { return }
+	_,g,r,e := verify()
+	if e == nil && g != "" && len(r)>0 {
+		best := bestRelease(r,g)
+		if !best.Outdated && best.Game == g && best.BaseURL != "" {
+			startDownload(best.BaseURL,g,best.Morph)
+			return
+		}
+	}
+	browse()
+}
+
+func goHome() {
+	settingsOpen, gamePickerOpen, detailsOpen, linkOpen = false,false,false,false
+	applyPanels()
+	refreshGameIndicator()
+}
+
+func applyPanels() {
+	home := !settingsOpen && !gamePickerOpen
+	for _, h := range []uintptr{statusLabel, foundLabel, launchBtn, profileBtn, detailsBtn, gameStatusLabel, morphStatusLabel} {
+		showControl(h, home)
+	}
+	syncAlternatives()
 	for _, h := range linkControls {
 		showControl(h, home && linkOpen)
 	}
@@ -1152,15 +1185,14 @@ func applyPanels() {
 	}
 	showControl(info, home && detailsOpen)
 	if gamePickerOpen {
-		textSet(headerLabel, "Выбери версию WoW")
-		setButton(settingsBtn, "Назад")
+		textSet(headerLabel, "Игра и вариант")
 	} else if settingsOpen {
 		textSet(headerLabel, "Настройки")
-		setButton(settingsBtn, "Назад")
 	} else {
 		textSet(headerLabel, "iMorph Launcher")
-		setButton(settingsBtn, "Настройки")
 	}
+	invalidate(homeBtn)
+	invalidate(settingsBtn)
 	if detailsOpen {
 		setButton(detailsBtn, "Скрыть подробности")
 	} else {
@@ -1172,12 +1204,8 @@ func applyPanels() {
 	fitPanels(delta)
 }
 func toggleSettings() {
-	if gamePickerOpen {
-		gamePickerOpen = false
-		settingsOpen = pickerFromSettings
-	} else {
-		settingsOpen = !settingsOpen
-	}
+	gamePickerOpen = false
+	settingsOpen = true
 	detailsOpen = false
 	linkOpen = false
 	applyPanels()
@@ -1306,6 +1334,11 @@ func wnd(h, m, w, l uintptr) uintptr {
 			}
 		}
 		return 0
+	case 0x113: // WM_TIMER: read-only local game status while visible.
+		if w == 42 && !downloading && !launcherBusy && modalWindow == 0 && !settingsOpen && !gamePickerOpen {
+			if minimized, _, _ := user.NewProc("IsIconic").Call(hwnd); minimized == 0 { refreshGameIndicator() }
+		}
+		return 0
 	case 0x8003:
 		fitPanels(0)
 		return 0
@@ -1336,7 +1369,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 		downloading = false
 		downloadPercent = 0
 		cancelDownload = nil
-		for _, b := range []uintptr{settingsBtn, detailsBtn, launchBtn, siteBtn, discordBtn, foundBtn, pasteBtn, profileBtn} {
+		for _, b := range []uintptr{settingsBtn, homeBtn, alternateBtn, reinstallBtn, detailsBtn, launchBtn, siteBtn, discordBtn, foundBtn, pasteBtn, profileBtn} {
 			enable.Call(b, 1)
 		}
 		for _, b := range settingsControls {
@@ -1426,6 +1459,13 @@ func wnd(h, m, w, l uintptr) uintptr {
 			gameMenu()
 		case 24:
 			checkLauncherUpdate()
+		case 25:
+			reinstallFromSite()
+		case 26:
+			alternativesOpen = !alternativesOpen
+			syncAlternatives()
+		case 27:
+			goHome()
 		case 30, 31, 32, 33, 34, 35:
 			pickGame(int(w&0xffff) - 30)
 		case 21:
@@ -1487,9 +1527,10 @@ func wnd(h, m, w, l uintptr) uintptr {
 			if d.Hwnd == selfUpdateBtn {
 				fill = rgb(75, 52, 126)
 			}
-			if selectedChoice(d.Hwnd) {
+			if selectedChoice(d.Hwnd) || (d.Hwnd == homeBtn && !settingsOpen && !gamePickerOpen) || (d.Hwnd == settingsBtn && settingsOpen) {
 				fill = rgb(74, 52, 108)
 			}
+			if d.Hwnd == profileBtn { fill = rgb(65,49,89); edge = rgb(115,89,150) }
 			if d.Hwnd == launchBtn {
 				fill = rgb(100, 62, 174)
 				edge = rgb(156, 115, 230)
@@ -1546,6 +1587,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 			return 1
 		}
 	case 2:
+		user.NewProc("KillTimer").Call(hwnd,42)
 		user.NewProc("PostQuitMessage").Call(0)
 		return 0
 	}
@@ -1583,7 +1625,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.12")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13 (preview)")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))
@@ -1610,61 +1652,64 @@ func main() {
 		var corner uint32 = 2 // DWMWCP_ROUND, ignored on older Windows.
 		dwm.Call(hwnd, 33, uintptr(unsafe.Pointer(&corner)), 4)
 	}
-	headerLabel = child("STATIC", "iMorph Launcher", 20, 12, 465, 32, 0, 0)
+	headerLabel = child("STATIC", "iMorph Launcher", 20, 12, 302, 32, 0, 0)
+	homeBtn = child("BUTTON", "Главная", 340, 10, 136, 34, 27, 0x1000B)
 	settingsBtn = child("BUTTON", "Настройки", 488, 10, 136, 34, 11, 0x1000B)
-	statusLabel = child("STATIC", "", 20, 64, 604, 39, 0, 1)
-	foundLabel = child("STATIC", "", 66, 112, 512, 58, 0, 1)
-	launchBtn = child("BUTTON", "Проверяем…", 58, 177, 528, 47, 5, 0x1000B)
-	siteBtn = child("BUTTON", "Сайт", 20, 236, 180, 34, 3, 0x1000B)
-	discordBtn = child("BUTTON", "Релизы в Discord", 218, 236, 180, 34, 8, 0x1000B)
-	foundBtn = child("BUTTON", "Установить из ZIP", 416, 236, 180, 34, 9, 0x1000B)
-	pasteBtn = child("BUTTON", "Вставить ссылку", 218, 236, 180, 34, 17, 0x1000B)
-	profileBtn = child("BUTTON", "Retail · Base", 20, 280, 395, 32, 7, 0x1000B)
-	detailsBtn = child("BUTTON", "Подробнее", 428, 280, 196, 32, 14, 0x1000B)
-	info = child("STATIC", "", 20, 334, 604, 220, 0, 0)
-	gameSection := child("STATIC", "ИГРА И ВАРИАНТ IMORPH", 20, 57, 604, 22, 0, 0)
-	gameSelectBtn = child("BUTTON", "Игра", 20, 84, 604, 40, 7, 0x1000B)
-	editionBaseBtn = child("BUTTON", "Base", 20, 135, 195, 37, 21, 0x1000B)
-	editionNetBtn = child("BUTTON", "Net", 224, 135, 195, 37, 22, 0x1000B)
-	editionMenuBtn = child("BUTTON", "Menu", 429, 135, 195, 37, 23, 0x1000B)
-	baseDesc := child("STATIC", "Стандартный\r\nКоманды и аддоны", 20, 179, 195, 44, 0, 1)
-	netDesc := child("STATIC", "Сетевой вариант\r\nДоп. возможности", 224, 179, 195, 44, 0, 1)
-	menuDesc := child("STATIC", "Версия с меню\r\nУправление морфами", 429, 179, 195, 44, 0, 1)
-	installSection := child("STATIC", "УСТАНОВКА IMORPH", 20, 235, 604, 22, 0, 0)
-	settingsZipBtn = child("BUTTON", "Установить из ZIP", 20, 262, 297, 40, 4, 0x1000B)
-	settingsPasteBtn = child("BUTTON", "Вставить ссылку", 327, 262, 297, 40, 17, 0x1000B)
-	serviceSection := child("STATIC", "ДОПОЛНИТЕЛЬНО", 20, 315, 604, 22, 0, 0)
-	settingsControls = append(settingsControls, gameSection, gameSelectBtn, editionBaseBtn, editionNetBtn, editionMenuBtn, baseDesc, netDesc, menuDesc, installSection, settingsZipBtn, settingsPasteBtn, serviceSection,
-		child("BUTTON", "Расположение игры", 20, 341, 297, 36, 6, 0x1000B),
-		child("BUTTON", "Discord", 327, 341, 297, 36, 10, 0x1000B),
-		child("BUTTON", "История обновлений", 20, 385, 297, 36, 16, 0x1000B),
-		child("BUTTON", "Сайт загрузок", 327, 385, 297, 36, 3, 0x1000B),
-		child("BUTTON", "Проверить iMorph", 20, 429, 297, 36, 1, 0x1000B))
-	selfUpdateBtn = child("BUTTON", "Обновить лаунчер", 327, 429, 297, 36, 24, 0x1000B)
-	keepBtn = child("BUTTON", "", 20, 475, 604, 34, 12, 0x1000B)
-	settingsControls = append(settingsControls, selfUpdateBtn, keepBtn)
-	pickerHint := child("STATIC", "Выбери клиент. Для каждого сохраняются свои файлы и настройки.", 20, 56, 604, 44, 0, 0)
+	profileBtn = child("BUTTON", "Retail · Base", 20, 56, 604, 58, 7, 0x1000B)
+	statusLabel = child("STATIC", "", 20, 126, 604, 39, 0, 1)
+	foundLabel = child("STATIC", "", 40, 168, 564, 48, 0, 1)
+	gameStatusLabel = child("STATIC", "World of Warcraft: проверка…", 24, 218, 596, 22, 0, 0)
+	morphStatusLabel = child("STATIC", "iMorph: проверка…", 24, 242, 596, 22, 0, 0)
+	launchBtn = child("BUTTON", "Проверка…", 20, 272, 604, 47, 5, 0x1000B)
+	alternateBtn = child("BUTTON", "Другие способы установки", 20, 328, 395, 32, 26, 0x1000B)
+	detailsBtn = child("BUTTON", "Подробнее", 428, 328, 196, 32, 14, 0x1000B)
+	siteBtn = child("BUTTON", "Сайт загрузок", 20, 370, 180, 34, 3, 0x1000B)
+	discordBtn = child("BUTTON", "Релизы в Discord", 218, 370, 180, 34, 8, 0x1000B)
+	foundBtn = child("BUTTON", "Из ZIP-архива", 416, 370, 180, 34, 9, 0x1000B)
+	pasteBtn = child("BUTTON", "По ссылке MEGA", 218, 370, 180, 34, 17, 0x1000B)
+	reinstallBtn = child("BUTTON", "С сайта", 20, 370, 180, 34, 25, 0x1000B)
+	info = child("STATIC", "", 20, 422, 604, 220, 0, 0)
+	behaviorSection := child("STATIC", "Поведение приложения", 20, 57, 604, 22, 0, 0)
+	keepBtn = child("BUTTON", "", 20, 84, 604, 40, 12, 0x1000B)
+	serviceSection := child("STATIC", "Обслуживание", 20, 145, 604, 22, 0, 0)
+	settingsControls = append(settingsControls, behaviorSection, keepBtn, serviceSection,
+		child("BUTTON", "Расположение игры", 20, 174, 297, 40, 6, 0x1000B),
+		child("BUTTON", "Discord", 327, 174, 297, 40, 10, 0x1000B),
+		child("BUTTON", "История обновлений", 20, 222, 297, 40, 16, 0x1000B),
+		child("BUTTON", "Сайт загрузок", 327, 222, 297, 40, 3, 0x1000B),
+		child("BUTTON", "Проверить iMorph", 20, 270, 297, 40, 1, 0x1000B))
+	selfUpdateBtn = child("BUTTON", "Обновление лаунчера", 327, 270, 297, 40, 24, 0x1000B)
+	settingsControls = append(settingsControls, selfUpdateBtn)
+	pickerHint := child("STATIC", "Для каждой игры сохраняются свои файлы и настройки.", 20, 56, 604, 36, 0, 0)
 	gamePickerControls = append(gamePickerControls, pickerHint)
 	for i, p := range gameProfiles {
-		gameChoiceButtons[i] = child("BUTTON", p.Label, 20, 104+i*57, 604, 49, 30+i, 0x1000B)
+		gameChoiceButtons[i] = child("BUTTON", p.Label, 20, 96+i*46, 604, 40, 30+i, 0x1000B)
 		gamePickerControls = append(gamePickerControls, gameChoiceButtons[i])
 	}
+	editionHeading := child("STATIC", "Вариант iMorph", 20, 380, 604, 22, 0, 0)
+	editionBaseBtn = child("BUTTON", "Base", 20, 409, 195, 37, 21, 0x1000B)
+	editionNetBtn = child("BUTTON", "Net", 224, 409, 195, 37, 22, 0x1000B)
+	editionMenuBtn = child("BUTTON", "Menu", 429, 409, 195, 37, 23, 0x1000B)
+	baseDesc := child("STATIC", "Стандартный", 20, 454, 195, 44, 0, 1)
+	netDesc := child("STATIC", "Сетевой вариант", 224, 454, 195, 44, 0, 1)
+	menuDesc := child("STATIC", "Версия с меню", 429, 454, 195, 44, 0, 1)
+	gamePickerControls = append(gamePickerControls,editionHeading,editionBaseBtn,editionNetBtn,editionMenuBtn,baseDesc,netDesc,menuDesc)
 	for _, h := range gamePickerControls {
 		showControl(h, false)
 	}
 	updateProfileUI()
 	keepLabel()
-	linkHeading = child("STATIC", "Ссылка на скачивание MEGA", 20, 330, 604, 30, 0, 0)
-	linkHint := child("STATIC", "Вставь полную ссылку из официального релиза, включая ключ после #.\r\nФормат: https://mega.nz/file/ID#КЛЮЧ", 20, 364, 604, 50, 0, 0)
-	linkEdit = child("EDIT", "", 20, 416, 604, 32, 19, 0x00010080)
+	linkHeading = child("STATIC", "Ссылка на скачивание MEGA", 20, 418, 604, 30, 0, 0)
+	linkHint := child("STATIC", "Вставь полную ссылку из официального релиза, включая ключ после #.\r\nФормат: https://mega.nz/file/ID#КЛЮЧ", 20, 452, 604, 50, 0, 0)
+	linkEdit = child("EDIT", "", 20, 504, 604, 32, 19, 0x00010080)
 	send.Call(linkEdit, 0x00D3, 3, 12|(12<<16)) // EM_SETMARGINS
 	send.Call(linkEdit, 0x00C5, 2048, 0)        // EM_SETLIMITTEXT
 	cue, _ := syscall.UTF16PtrFromString("https://mega.nz/file/…#…")
 	send.Call(linkEdit, 0x1501, 1, uintptr(unsafe.Pointer(cue))) // EM_SETCUEBANNER
 	runtime.KeepAlive(cue)
-	linkError = child("STATIC", "", 20, 454, 604, 26, 0, 0)
-	linkConfirmBtn = child("BUTTON", "Скачать", 20, 486, 297, 38, 18, 0x1000B)
-	linkCancelBtn = child("BUTTON", "Отмена", 327, 486, 297, 38, 20, 0x1000B)
+	linkError = child("STATIC", "", 20, 542, 604, 26, 0, 0)
+	linkConfirmBtn = child("BUTTON", "Скачать", 20, 574, 297, 38, 18, 0x1000B)
+	linkCancelBtn = child("BUTTON", "Отмена", 327, 574, 297, 38, 20, 0x1000B)
 	linkControls = []uintptr{linkHeading, linkHint, linkEdit, linkError, linkConfirmBtn, linkCancelBtn}
 	for _, h := range linkControls {
 		showControl(h, false)
@@ -1672,7 +1717,7 @@ func main() {
 	for _, h := range settingsControls {
 		showControl(h, false)
 	}
-	for _, h := range []uintptr{info, siteBtn, discordBtn, foundBtn, pasteBtn} {
+	for _, h := range []uintptr{info, siteBtn, discordBtn, foundBtn, pasteBtn, reinstallBtn, alternateBtn} {
 		showControl(h, false)
 	}
 	enable.Call(launchBtn, 0)
@@ -1683,6 +1728,7 @@ func main() {
 	user.NewProc("ShowWindow").Call(hwnd, 5)
 	user.NewProc("UpdateWindow").Call(hwnd)
 	refresh()
+	user.NewProc("SetTimer").Call(hwnd,42,3000,0)
 	var m msg
 	for {
 		v, _, _ := user.NewProc("GetMessageW").Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)

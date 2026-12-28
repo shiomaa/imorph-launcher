@@ -73,3 +73,17 @@ func TestNeutralStatusTitles(t *testing.T) {
 		})
 	}
 }
+
+func TestGameRunStates(t *testing.T) {
+	for _,x:=range []struct{paths []string; verified,ready bool; title string}{
+		{nil,false,false,"Не удалось определить клиент"},
+		{nil,true,false,"Ожидание запуска игры"},
+		{[]string{"wow.exe"},true,true,"Готов к запуску"},
+		{[]string{"other.exe"},true,false,"Выбранный клиент не запущен"},
+		{[]string{"wow.exe","wow.exe"},true,false,"Запущено несколько клиентов"},
+		{[]string{"wow.exe","other.exe"},true,false,"Запущено несколько клиентов"},
+	}{
+		v:=classifyGamePaths(x.paths,"wow.exe",x.verified)
+		if v.Ready!=x.ready || v.Title!=x.title { t.Fatalf("%+v => %+v",x,v) }
+	}
+}
