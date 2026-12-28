@@ -108,3 +108,21 @@ func TestAdaptiveNavigation(t *testing.T) {
 		}
 	}
 }
+
+func TestHomeCardGeometry(t *testing.T) {
+	for _, dpi := range []int{96,120,144,192} {
+		for _, width := range []int{600,644,850,1200,2560} {
+			w,h := width*dpi/96,baseClientHeight*dpi/96
+			s := makeShellLayout(w,h,0,dpi)
+			banner := s.content.place(uiRect{20,56,604,122})
+			card := s.content.place(uiRect{20,190,604,310})
+			if banner.Y+banner.H >= card.Y || card.X<0 || card.Y<0 || card.X+card.W>w || card.Y+card.H>h {
+				t.Fatalf("bad home geometry at %d/%d: %+v %+v",width,dpi,banner,card)
+			}
+			for _,r := range []uiRect{{38,204,568,39},{42,247,560,44},{42,304,250,22},{300,304,302,22},{42,332,250,22},{300,332,302,22},{40,365,564,46},{40,420,350,32},{404,420,200,32},{40,460,564,34}} {
+				x:=s.content.place(r)
+				if x.X<card.X || x.Y<card.Y || x.X+x.W>card.X+card.W || x.Y+x.H>card.Y+card.H {t.Fatalf("outside card: %+v",x)}
+			}
+		}
+	}
+}

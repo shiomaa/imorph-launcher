@@ -10,6 +10,8 @@
 
 ## 0.13 — development preview
 
+- Preview 2: default wide layout with visible sidebar, native game banner, grouped status card and aligned status values.
+
 - Adaptive home/settings navigation and game/variant selection page.
 - Contextual installation alternatives on the home screen.
 - Separate read-only game-process indicator; ambiguous launches remain blocked.

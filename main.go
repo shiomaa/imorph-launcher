@@ -523,7 +523,9 @@ var homeAlternatives []uintptr
 var currentAction string
 var lastDetails string
 var statusColor uintptr = 0xD6B6A0
-var backgroundBrush uintptr
+var backgroundBrush, cardBrush, navBrush uintptr
+var gameCaption, morphCaption uintptr
+var gameValueColor, morphValueColor uintptr
 var buttonLabels = map[uintptr]string{}
 
 func rgb(r, g, b uintptr) uintptr { return r | g<<8 | b<<16 }
@@ -634,7 +636,8 @@ func refresh() {
 	homeAlternatives = nil
 	alternativesOpen = false
 	setButton(alternateBtn, "Другие способы установки")
-	textSet(morphStatusLabel, "iMorph: проверка…")
+	textSet(morphStatusLabel, "Проверка…")
+	morphValueColor = rgb(166,169,193)
 	for _, h := range []uintptr{siteBtn, discordBtn, foundBtn, pasteBtn, reinstallBtn} {
 		showControl(h, false)
 	}
@@ -726,11 +729,14 @@ func refresh() {
 	setButton(launchBtn, v.Button)
 	enable.Call(launchBtn, 1)
 	if canLaunch {
-		textSet(morphStatusLabel, "iMorph: совместим по данным проверки")
+		textSet(morphStatusLabel, "Версия совпадает")
+		morphValueColor = rgb(99,220,163)
 	} else if s.Morph == "" {
-		textSet(morphStatusLabel, "iMorph: не установлен или не зарегистрирован")
+		textSet(morphStatusLabel, "Не зарегистрирован")
+		morphValueColor = rgb(125,181,250)
 	} else {
-		textSet(morphStatusLabel, "iMorph: совместимость не подтверждена")
+		textSet(morphStatusLabel, "Не подтверждён")
+		morphValueColor = rgb(245,194,104)
 	}
 	if v.Action == "launch" {
 		homeAlternatives = []uintptr{reinstallBtn, pasteBtn, foundBtn}
@@ -1170,7 +1176,7 @@ func goHome() {
 
 func applyPanels() {
 	home := !settingsOpen && !gamePickerOpen
-	for _, h := range []uintptr{statusLabel, foundLabel, launchBtn, profileBtn, detailsBtn, gameStatusLabel, morphStatusLabel} {
+	for _, h := range []uintptr{statusLabel, foundLabel, launchBtn, profileBtn, detailsBtn, gameStatusLabel, morphStatusLabel, gameCaption, morphCaption} {
 		showControl(h, home)
 	}
 	syncAlternatives()
@@ -1495,6 +1501,9 @@ func wnd(h, m, w, l uintptr) uintptr {
 			showAudit()
 		}
 		return 0
+	case 0x14: // WM_ERASEBKGND
+		paintLauncherSurface(w)
+		return 1
 	case 0x138: // WM_CTLCOLORSTATIC
 		gdi.NewProc("SetBkMode").Call(w, 1)
 		col := rgb(222, 224, 237)
@@ -1507,7 +1516,13 @@ func wnd(h, m, w, l uintptr) uintptr {
 		if l == linkError {
 			col = rgb(248, 150, 150)
 		}
+		if l == gameStatusLabel && gameValueColor != 0 { col = gameValueColor }
+		if l == morphStatusLabel && morphValueColor != 0 { col = morphValueColor }
 		gdi.NewProc("SetTextColor").Call(w, col)
+		if isStatusCardControl(l) {
+			gdi.NewProc("SetBkColor").Call(w,rgb(34,34,48))
+			return cardBrush
+		}
 		return backgroundBrush
 	case 0x133: // WM_CTLCOLOREDIT
 		if l == linkEdit {
@@ -1570,6 +1585,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 			if focus {
 				edge = rgb(190, 180, 230)
 			}
+			back := buttonBackdrop(d.Hwnd)
 			var pixels []uint32
 			if downloading && d.Hwnd == launchBtn && !downloadCancelled {
 				fill = rgb(59, 43, 99)
@@ -1577,9 +1593,9 @@ func wnd(h, m, w, l uintptr) uintptr {
 				if d.State&1 != 0 {
 					progress = rgb(95, 65, 164)
 				}
-				pixels = roundedProgressPixels(int(width), int(height), radius, dibColor(rgb(24, 24, 36)), dibColor(fill), dibColor(progress), dibColor(edge), focus, downloadPercent)
+				pixels = roundedProgressPixels(int(width), int(height), radius, dibColor(back), dibColor(fill), dibColor(progress), dibColor(edge), focus, downloadPercent)
 			} else {
-				pixels = roundedPixels(int(width), int(height), radius, dibColor(rgb(24, 24, 36)), dibColor(fill), dibColor(edge), focus)
+				pixels = roundedPixels(int(width), int(height), radius, dibColor(back), dibColor(fill), dibColor(edge), focus)
 			}
 			blitPixels(d.DC, d.Rect.Left, d.Rect.Top, width, height, pixels)
 			gdi.NewProc("SetBkMode").Call(d.DC, 1)
@@ -1590,7 +1606,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 				font = primaryFont
 			}
 			oldFont, _, _ := selectObject.Call(d.DC, font)
-			drawButtonContent(d, label, fg, fill)
+			if d.Hwnd == profileBtn { drawGameBanner(d,fg,fill,edge) } else { drawButtonContent(d, label, fg, fill) }
 
 			selectObject.Call(d.DC, oldFont)
 			return 1
@@ -1634,10 +1650,12 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13 (preview)")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13 (preview 2)")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))
+	cardBrush = brush(rgb(34, 34, 48))
+	navBrush = brush(rgb(29, 29, 42))
 	linkEditBrush = brush(rgb(43, 42, 63))
 	c := wc{Instance: instance, Cursor: cursor, Background: backgroundBrush, Proc: syscall.NewCallback(wnd), Class: uintptr(unsafe.Pointer(class)), Icon: icon, IconSmall: icon}
 	c.Size = uint32(unsafe.Sizeof(c))
@@ -1646,7 +1664,7 @@ func main() {
 		return
 	}
 	dpi := windowDPI(0)
-	ow, oh := outerSize(644*dpi/96, baseClientHeight*dpi/96)
+	ow, oh := outerSize(defaultClientWidth*dpi/96, baseClientHeight*dpi/96)
 	hwnd, _, _ = create.Call(0, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)), windowStyle, 0x80000000, 0x80000000, uintptr(ow), uintptr(oh), 0, 0, instance, 0)
 	runtime.KeepAlive(class)
 	runtime.KeepAlive(title)
@@ -1664,20 +1682,22 @@ func main() {
 	headerLabel = child("STATIC", "iMorph Launcher", 20, 12, 302, 32, 0, 0)
 	homeBtn = child("BUTTON", "Главная", 340, 10, 136, 34, 27, 0x1000B)
 	settingsBtn = child("BUTTON", "Настройки", 488, 10, 136, 34, 11, 0x1000B)
-	profileBtn = child("BUTTON", "Retail · Base", 20, 56, 604, 58, 7, 0x1000B)
-	statusLabel = child("STATIC", "", 20, 126, 604, 39, 0, 1)
-	foundLabel = child("STATIC", "", 40, 168, 564, 48, 0, 1)
-	gameStatusLabel = child("STATIC", "World of Warcraft: проверка…", 24, 218, 596, 22, 0, 0)
-	morphStatusLabel = child("STATIC", "iMorph: проверка…", 24, 242, 596, 22, 0, 0)
-	launchBtn = child("BUTTON", "Проверка…", 20, 272, 604, 47, 5, 0x1000B)
-	alternateBtn = child("BUTTON", "Другие способы установки", 20, 328, 395, 32, 26, 0x1000B)
-	detailsBtn = child("BUTTON", "Подробнее", 428, 328, 196, 32, 14, 0x1000B)
-	siteBtn = child("BUTTON", "Сайт загрузок", 20, 370, 180, 34, 3, 0x1000B)
-	discordBtn = child("BUTTON", "Релизы в Discord", 218, 370, 180, 34, 8, 0x1000B)
-	foundBtn = child("BUTTON", "Из ZIP-архива", 416, 370, 180, 34, 9, 0x1000B)
-	pasteBtn = child("BUTTON", "По ссылке MEGA", 218, 370, 180, 34, 17, 0x1000B)
-	reinstallBtn = child("BUTTON", "С сайта", 20, 370, 180, 34, 25, 0x1000B)
-	info = child("STATIC", "", 20, 422, 604, 220, 0, 0)
+	profileBtn = child("BUTTON", "Retail · Base", 20, 56, 604, 122, 7, 0x1000B)
+	statusLabel = child("STATIC", "", 38, 204, 568, 39, 0, 1)
+	foundLabel = child("STATIC", "", 42, 247, 560, 44, 0, 1)
+	gameCaption = child("STATIC", "World of Warcraft", 42, 304, 250, 22, 0, 0)
+	gameStatusLabel = child("STATIC", "Проверка…", 300, 304, 302, 22, 0, 2)
+	morphCaption = child("STATIC", "iMorph", 42, 332, 250, 22, 0, 0)
+	morphStatusLabel = child("STATIC", "Проверка…", 300, 332, 302, 22, 0, 2)
+	launchBtn = child("BUTTON", "Проверка…", 40, 365, 564, 46, 5, 0x1000B)
+	alternateBtn = child("BUTTON", "Другие способы установки", 40, 420, 350, 32, 26, 0x1000B)
+	detailsBtn = child("BUTTON", "Подробнее", 404, 420, 200, 32, 14, 0x1000B)
+	siteBtn = child("BUTTON", "Сайт загрузок", 20, 460, 180, 34, 3, 0x1000B)
+	discordBtn = child("BUTTON", "Релизы в Discord", 218, 460, 180, 34, 8, 0x1000B)
+	foundBtn = child("BUTTON", "Из ZIP-архива", 416, 460, 180, 34, 9, 0x1000B)
+	pasteBtn = child("BUTTON", "По ссылке MEGA", 218, 460, 180, 34, 17, 0x1000B)
+	reinstallBtn = child("BUTTON", "С сайта", 20, 460, 180, 34, 25, 0x1000B)
+	info = child("STATIC", "", 20, 522, 604, 220, 0, 0)
 	behaviorSection := child("STATIC", "Поведение приложения", 20, 57, 604, 22, 0, 0)
 	keepBtn = child("BUTTON", "", 20, 84, 604, 40, 12, 0x1000B)
 	serviceSection := child("STATIC", "Обслуживание", 20, 145, 604, 22, 0, 0)
@@ -1708,17 +1728,17 @@ func main() {
 	}
 	updateProfileUI()
 	keepLabel()
-	linkHeading = child("STATIC", "Ссылка на скачивание MEGA", 20, 418, 604, 30, 0, 0)
-	linkHint := child("STATIC", "Вставь полную ссылку из официального релиза, включая ключ после #.\r\nФормат: https://mega.nz/file/ID#КЛЮЧ", 20, 452, 604, 50, 0, 0)
-	linkEdit = child("EDIT", "", 20, 504, 604, 32, 19, 0x00010080)
+	linkHeading = child("STATIC", "Ссылка на скачивание MEGA", 20, 518, 604, 30, 0, 0)
+	linkHint := child("STATIC", "Вставь полную ссылку из официального релиза, включая ключ после #.\r\nФормат: https://mega.nz/file/ID#КЛЮЧ", 20, 552, 604, 50, 0, 0)
+	linkEdit = child("EDIT", "", 20, 604, 604, 32, 19, 0x00010080)
 	send.Call(linkEdit, 0x00D3, 3, 12|(12<<16)) // EM_SETMARGINS
 	send.Call(linkEdit, 0x00C5, 2048, 0)        // EM_SETLIMITTEXT
 	cue, _ := syscall.UTF16PtrFromString("https://mega.nz/file/…#…")
 	send.Call(linkEdit, 0x1501, 1, uintptr(unsafe.Pointer(cue))) // EM_SETCUEBANNER
 	runtime.KeepAlive(cue)
-	linkError = child("STATIC", "", 20, 542, 604, 26, 0, 0)
-	linkConfirmBtn = child("BUTTON", "Скачать", 20, 574, 297, 38, 18, 0x1000B)
-	linkCancelBtn = child("BUTTON", "Отмена", 327, 574, 297, 38, 20, 0x1000B)
+	linkError = child("STATIC", "", 20, 642, 604, 26, 0, 0)
+	linkConfirmBtn = child("BUTTON", "Скачать", 20, 674, 297, 38, 18, 0x1000B)
+	linkCancelBtn = child("BUTTON", "Отмена", 327, 674, 297, 38, 20, 0x1000B)
 	linkControls = []uintptr{linkHeading, linkHint, linkEdit, linkError, linkConfirmBtn, linkCancelBtn}
 	for _, h := range linkControls {
 		showControl(h, false)

@@ -180,3 +180,53 @@ func drawButtonContent(d *drawItem, label string, fg, bg uintptr) {
 	user.NewProc("DrawTextW").Call(d.DC, uintptr(unsafe.Pointer(txt)), ^uintptr(0), uintptr(unsafe.Pointer(&tr)), 0x8825) // center, singleline, ellipsis, no prefix
 	runtime.KeepAlive(txt)
 }
+
+func drawSurfaceText(dc uintptr, label string, r uiRect, font,color uintptr, flags uintptr) {
+	p,_ := syscall.UTF16PtrFromString(label)
+	rc := rect{int32(r.X),int32(r.Y),int32(r.X+r.W),int32(r.Y+r.H)}
+	gdi.NewProc("SetBkMode").Call(dc,1)
+	gdi.NewProc("SetTextColor").Call(dc,color)
+	old,_,_ := gdi.NewProc("SelectObject").Call(dc,font)
+	user.NewProc("DrawTextW").Call(dc,uintptr(unsafe.Pointer(p)),^uintptr(0),uintptr(unsafe.Pointer(&rc)),flags)
+	gdi.NewProc("SelectObject").Call(dc,old)
+	runtime.KeepAlive(p)
+}
+
+func drawGameBanner(d *drawItem, fg,bg,edge uintptr) {
+	scale := max(1,uiScale)
+	u := func(v int) int { return v*scale/100 }
+	left,top := int(d.Rect.Left),int(d.Rect.Top)
+	width,height := int(d.Rect.Right-d.Rect.Left),int(d.Rect.Bottom-d.Rect.Top)
+	if width < u(200) || height < u(90) {
+		drawButtonContent(d,buttonLabels[d.Hwnd],fg,bg)
+		return
+	}
+	// A small geometric emblem, drawn with native vector primitives.
+	cx,cy := left+width-u(68),top+height/2
+	pen,_,_ := gdi.NewProc("CreatePen").Call(0,1,edge)
+	nullBrush,_,_ := gdi.NewProc("GetStockObject").Call(5)
+	sel := gdi.NewProc("SelectObject")
+	oldPen,_,_ := sel.Call(d.DC,pen)
+	oldBrush,_,_ := sel.Call(d.DC,nullBrush)
+	for _,radius := range []int{24,37,48} {
+		r := u(radius)
+		gdi.NewProc("Ellipse").Call(d.DC,uintptr(cx-r),uintptr(cy-r),uintptr(cx+r),uintptr(cy+r))
+	}
+	sel.Call(d.DC,oldBrush)
+	sel.Call(d.DC,oldPen)
+	gdi.NewProc("DeleteObject").Call(pen)
+	drawNativeIcon(d.DC,"chevron",int32(cx-u(11)),int32(cy-u(11)),int32(u(22)),fg,bg)
+	title := activeProfile.Short
+	switch activeProfile.ID {
+	case "retail": title="MIDNIGHT"
+	case "forever": title="FOREVER"
+	case "mop": title="PANDARIA"
+	case "anniversary": title="BURNING CRUSADE"
+	case "era": title="CLASSIC ERA"
+	case "titan": title="TITAN REFORGED"
+	}
+	w := width-u(148)
+	drawSurfaceText(d.DC,"WORLD OF WARCRAFT",uiRect{left+u(20),top+u(9),w,u(23)},uiFont,rgb(223,198,150),0x8824)
+	drawSurfaceText(d.DC,title,uiRect{left+u(20),top+u(34),w,u(41)},statusFont,fg,0x8824)
+	drawSurfaceText(d.DC,activeEdition+"  ·  Игра и вариант",uiRect{left+u(20),top+u(83),w,u(27)},buttonFont,fg,0x8824)
+}

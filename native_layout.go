@@ -208,3 +208,57 @@ func setScaledFonts(scale int) {
 		}
 	}
 }
+
+func isStatusCardControl(h uintptr) bool {
+	return h != 0 && (h == statusLabel || h == foundLabel || h == gameCaption || h == morphCaption || h == gameStatusLabel || h == morphStatusLabel)
+}
+
+func buttonBackdrop(h uintptr) uintptr {
+	if h == launchBtn || h == alternateBtn || h == detailsBtn || h == siteBtn || h == discordBtn || h == foundBtn || h == pasteBtn || h == reinstallBtn {
+		return rgb(34,34,48)
+	}
+	if h == homeBtn || h == settingsBtn {
+		r := getClient(hwnd)
+		if makeShellLayout(int(r.Right),int(r.Bottom),currentExtra(),windowDPI(hwnd)).sidebar {
+			return rgb(29,29,42)
+		}
+	}
+	return rgb(24,24,36)
+}
+
+func fillSurface(dc uintptr, r uiRect, b uintptr, radius int) {
+	if r.W <= 0 || r.H <= 0 || b == 0 { return }
+	if radius <= 0 {
+		rc := rect{int32(r.X),int32(r.Y),int32(r.X+r.W),int32(r.Y+r.H)}
+		user.NewProc("FillRect").Call(dc,uintptr(unsafe.Pointer(&rc)),b)
+		return
+	}
+	selectObject := gdi.NewProc("SelectObject")
+	oldBrush,_,_ := selectObject.Call(dc,b)
+	nullPen,_,_ := gdi.NewProc("GetStockObject").Call(8)
+	oldPen,_,_ := selectObject.Call(dc,nullPen)
+	gdi.NewProc("RoundRect").Call(dc,uintptr(r.X),uintptr(r.Y),uintptr(r.X+r.W),uintptr(r.Y+r.H),uintptr(radius),uintptr(radius))
+	selectObject.Call(dc,oldPen)
+	selectObject.Call(dc,oldBrush)
+}
+
+func paintLauncherSurface(dc uintptr) {
+	r := getClient(hwnd)
+	fillSurface(dc,uiRect{0,0,int(r.Right),int(r.Bottom)},backgroundBrush,0)
+	if !layoutReady { return }
+	s := makeShellLayout(int(r.Right),int(r.Bottom),currentExtra(),windowDPI(hwnd))
+	l := s.content
+	if s.sidebar {
+		nav := uiRect{s.home.X-6,l.y,s.home.W+12,(baseClientHeight+currentExtra())*l.scale/100}
+		fillSurface(dc,nav,navBrush,12*l.scale/100)
+		drawSurfaceText(dc,"iMorph",uiRect{nav.X+14,nav.Y+12,nav.W-24,32*l.scale/100},headingFont,rgb(231,231,242),0x8824)
+		drawSurfaceText(dc,"Beta 0.13",uiRect{nav.X+14,nav.Y+nav.H-34*l.scale/100,nav.W-24,22*l.scale/100},uiFont,rgb(156,152,174),0x8824)
+	}
+	if !settingsOpen && !gamePickerOpen {
+		fillSurface(dc,l.place(uiRect{20,190,604,310}),cardBrush,24*l.scale/100)
+		line := l.place(uiRect{42,296,560,1})
+		dividerBrush := brush(rgb(57,55,73))
+		fillSurface(dc,line,dividerBrush,0)
+		gdi.NewProc("DeleteObject").Call(dividerBrush)
+	}
+}

@@ -137,7 +137,7 @@ func updateProfileUI() {
 		}
 	}
 	if hwnd != 0 {
-		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.13 (preview)")
+		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.13 (preview 2)")
 	}
 }
 func gameMenu() {
@@ -262,7 +262,9 @@ func refreshGameIndicator() {
 	if gameStatusLabel == 0 { return }
 	paths,ok := runningGamePaths()
 	state := classifyGamePaths(paths,gamePath,ok)
-	textSet(gameStatusLabel,"World of Warcraft: "+state.Label)
+	gameValueColor = rgb(245,194,104)
+	if state.Ready { gameValueColor = rgb(99,220,163) }
+	textSet(gameStatusLabel,state.Label)
 	if currentAction == "launch" && !downloading && !launcherBusy {
 		enabled := uintptr(0)
 		if state.Ready { enabled=1 }
