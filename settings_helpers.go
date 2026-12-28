@@ -43,3 +43,17 @@ func artworkKey(mode,id string,available,ignored map[string]bool)string{
 	}
 	return id
 }
+
+func artworkModeLabel(mode string) string {
+	switch mode {
+	case "global": return "Общий фон"
+	case "individual": return "Индивидуальные фоны"
+	case "off": return "Без изображения"
+	default: return "Тематические фоны"
+	}
+}
+func individualArtworkLabel(saved, ignored bool) string {
+	if saved && !ignored {return "Пользовательский фон"}
+	if saved && ignored {return "Оригинальный фон · свой сохранён"}
+	return "Оригинальный фон"
+}

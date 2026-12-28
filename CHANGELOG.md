@@ -1,3 +1,8 @@
+## 0.14.3 — Appearance clarity
+
+- Use identical mode names in Settings and Appearance; highlight the applied mode with a check mark. Selecting thematic or no-image mode returns to the choices with the active state visible; download status is a separate action.
+- Show the configured state for each game, allow per-game restoration without deleting the saved image, and return to the game list after changes. Resetting one game preserves other games and the current global mode.
+
 ## 0.14.2 — Personalization and clearer status
 
 - Dedicated native appearance dialog with official, shared custom, per-game custom and no-image modes. Existing custom files retained. Official download progress reports real per-profile completion and supports retrying missing files.

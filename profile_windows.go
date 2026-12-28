@@ -147,7 +147,7 @@ func updateProfileUI() {
 		}
 	}
 	if hwnd != 0 {
-		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.14.2")
+		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.14.3")
 		user.NewProc("InvalidateRect").Call(hwnd,0,1)
 	}
 }
@@ -304,7 +304,7 @@ func pollGameIndicator(force bool) {
 
 
 func artworkLabel(){
-	label:="Оформление · "+map[string]string{"original":"тематическое","global":"общее","individual":"индивидуальное","off":"без фона"}[prefs.ArtworkMode]
+	label:="Оформление · "+artworkModeLabel(prefs.ArtworkMode)
 	setButton(artworkToggleBtn,label)
 }
 func toggleArtwork(){showArtworkMenu()}

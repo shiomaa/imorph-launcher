@@ -29,3 +29,10 @@ func TestBackgroundModes(t *testing.T){
 	if artworkKey("individual","retail",a,map[string]bool{"retail":true})!="retail"{t.Fatal("individual reset")}
 	if backgroundMode("",false,true)!="individual"||backgroundMode("",true,true)!="off"||backgroundMode("",false,false)!="original"{t.Fatal("legacy migration")}
 }
+
+func TestArtworkLabels(t *testing.T) {
+	for mode,want:=range map[string]string{"original":"Тематические фоны","global":"Общий фон","individual":"Индивидуальные фоны","off":"Без изображения"}{
+		if artworkModeLabel(mode)!=want{t.Fatal(mode)}
+	}
+	if individualArtworkLabel(true,true)!="Оригинальный фон · свой сохранён"||individualArtworkLabel(true,false)!="Пользовательский фон"||individualArtworkLabel(false,false)!="Оригинальный фон"{t.Fatal("individual reset status")}
+}

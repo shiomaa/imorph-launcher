@@ -76,6 +76,8 @@ func modalProc(h, m, w, l uintptr) uintptr {
 		if d.Hwnd == modalNo||isChoice||len(modalChoices)>0 {
 			fill = rgb(43, 42, 63)
 		}
+		selectedChoice:=isChoice&&strings.HasPrefix(choice.Icon,"selected:")
+		if selectedChoice{fill=rgb(64,49,89)}
 		if d.State&1 != 0 {
 			fill = rgb((fill&255)*4/5, ((fill>>8)&255)*4/5, ((fill>>16)&255)*4/5)
 		}
@@ -85,10 +87,14 @@ func modalProc(h, m, w, l uintptr) uintptr {
 		if isChoice{
 			u:=func(n int)int{return max(1,n*int(height)/64)}
 			x,y:=int(d.Rect.Left),int(d.Rect.Top)
-			drawNativeIcon(d.DC,choice.Icon,int32(x+u(13)),int32(y+u(20)),int32(u(24)),rgb(190,170,230),fill)
+			drawNativeIcon(d.DC,strings.TrimPrefix(choice.Icon,"selected:"),int32(x+u(13)),int32(y+u(20)),int32(u(24)),rgb(190,170,230),fill)
 			drawSurfaceText(d.DC,choice.Title,uiRect{x+u(49),y+u(6),int(width)-u(87),u(25)},modalButtonFont,rgb(242,240,249),0x8824)
 			drawSurfaceText(d.DC,choice.Description,uiRect{x+u(49),y+u(31),int(width)-u(87),u(25)},modalFont,rgb(176,174,194),0x8824)
-			drawSurfaceText(d.DC,"›",uiRect{x+int(width)-u(31),y,u(20),int(height)},modalButtonFont,rgb(176,174,194),0x825)
+			if selectedChoice{
+				drawNativeIcon(d.DC,"check",int32(x+int(width)-u(34)),int32(y+u(20)),int32(u(24)),rgb(147,224,184),fill)
+			}else if choice.ID==221||choice.ID==224{
+				drawSurfaceText(d.DC,"○",uiRect{x+int(width)-u(31),y,u(20),int(height)},modalButtonFont,rgb(176,174,194),0x825)
+			}else{drawSurfaceText(d.DC,"›",uiRect{x+int(width)-u(31),y,u(20),int(height)},modalButtonFont,rgb(176,174,194),0x825)}
 			return 1
 		}
 		var buf [128]uint16
