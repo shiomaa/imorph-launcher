@@ -202,3 +202,17 @@ func TestPageSlideOffset(t *testing.T){
 	for ms:=0;ms<=140;ms++{v:=pageSlideOffset(8,ms,140);if v<0||v>last{t.Fatal(v,last)};last=v}
 	if last!=0||pageSlideOffset(0,10,140)!=0||pageSlideOffset(8,0,140)!=8{t.Fatal("endpoints")}
 }
+
+func TestFixedWindowDPIAndSmallWorkArea(t *testing.T){
+	for _,dpi:=range []int{96,120,144,168,192}{
+		for _,work:=range [][2]int{{1280,660},{1366,708},{1920,1020},{2560,1380},{3840,2100}}{
+			w,h:=fixedWindowSize(dpi,work[0],work[1])
+			if w>work[0]||h>work[1]||w<1||h<1{t.Fatal(w,h,work)}
+			if work[0]>=900*dpi/96&&work[1]>=560*dpi/96&&(w!=900*dpi/96||h!=560*dpi/96){t.Fatal(w,h,dpi)}
+			s:=makeShellLayout(w-8,h-30,0,dpi)
+			for _,r:=range []uiRect{{20,198,604,322},{34,69,576,30},{34,176,576,36},{328,285,282,42},{40,478,564,34}}{
+				p:=s.content.place(r);if p.X<0||p.Y<0||p.X+p.W>w-8||p.Y+p.H>h-30{t.Fatal(p,w,h)}
+			}
+		}
+	}
+}

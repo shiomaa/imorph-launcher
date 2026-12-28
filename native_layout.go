@@ -10,7 +10,7 @@ import (
 	"unsafe"
 )
 
-const windowStyle = 0x00CF0000 // WS_OVERLAPPEDWINDOW: resize, maximize, minimize.
+const windowStyle = 0x00CA0000 // caption, system menu, minimize; no thick frame or maximize
 var controlRects = map[uintptr]uiRect{}
 var secondaryControls []uintptr
 var layoutReady bool
@@ -18,10 +18,7 @@ var previousPanelExtra int
 var uiScale int
 var statusFont, headerLabel, linkHeading, buttonFont, primaryFont, expansionFont uintptr
 
-func currentExtra() int {
-	if gamePickerOpen {return 0}
-	return panelExtra(settingsOpen, detailsOpen, linkOpen)+updateRowExtra()
-}
+func currentExtra() int {return 0}
 func getClient(h uintptr) rect {
 	var r rect
 	user.NewProc("GetClientRect").Call(h, uintptr(unsafe.Pointer(&r)))
@@ -84,19 +81,21 @@ func arrange() {
 	}
 	shell := makeShellLayout(int(r.Right), int(r.Bottom), currentExtra(), windowDPI(hwnd))
 	l := shell.content
-	l.y+=pageOffset(l)
+	moving:=l;moving.y+=pageOffset(l)
 	setScaledFonts(l.scale)
 	for h, base := range controlRects {
 		if h == siteBtn || h == discordBtn || h == foundBtn || h == pasteBtn || h == reinstallBtn || h == homeBtn || h == settingsBtn {
 			continue
 		}
 		if updateRowExtra()>0 && (h==info || isLinkPanelControl(h)) {base.Y+=updateRowExtra()}
-		positionControl(h, l.place(base))
+		target:=moving
+		if h==headerLabel||h==profileBtn||h==editionSelectBtn||h==gameSelectCaption||h==editionSelectCaption{target=l}
+		positionControl(h, target.place(base))
 	}
 	positionControl(homeBtn, shell.home)
 	positionControl(settingsBtn, shell.settings)
 	for i, h := range secondaryControls {
-		positionControl(h, l.secondary(i, len(secondaryControls)))
+		positionControl(h, moving.secondary(i, len(secondaryControls)))
 	}
 	if linkEdit != 0 && !pageMotionActive {
 		margin := uintptr(12 * l.scale / 100)
@@ -127,29 +126,22 @@ func monitorWorkArea(h uintptr)(rect,bool){
 	ok,_,_:=user.NewProc("GetMonitorInfoW").Call(monitor,uintptr(unsafe.Pointer(&mi)))
 	return mi.Work,ok!=0
 }
-func fitPanels(delta int){
+func fitPanels(_ int){
 	if !layoutReady{return}
-	zoomed,_,_:=user.NewProc("IsZoomed").Call(hwnd)
-	iconic,_,_:=user.NewProc("IsIconic").Call(hwnd)
-	if zoomed!=0||iconic!=0{arrange();return}
-	c:=getClient(hwnd)
-	dpi:=windowDPI(hwnd)
-	scale:=max(1,uiScale)
-	target:=max((baseClientHeight+currentExtra())*dpi/96,int(c.Bottom)+delta*scale/100)
-	width:=max(minClientWidth*dpi/96,int(c.Right))
-	ow,oh:=outerSize(width,target)
-	var r rect
-	user.NewProc("GetWindowRect").Call(hwnd,uintptr(unsafe.Pointer(&r)))
-	x,y:=int(r.Left),int(r.Top)
-	if work,ok:=monitorWorkArea(hwnd);ok{
-		ow=min(ow,int(work.Right-work.Left));oh=min(oh,int(work.Bottom-work.Top))
-		x=max(int(work.Left),min(x,int(work.Right)-ow))
-		y=max(int(work.Top),min(y,int(work.Bottom)-oh))
-	}
-	if x!=int(r.Left)||y!=int(r.Top)||ow!=int(r.Right-r.Left)||oh!=int(r.Bottom-r.Top){
-		user.NewProc("SetWindowPos").Call(hwnd,0,uintptr(x),uintptr(y),uintptr(ow),uintptr(oh),0x4|0x10)
-	}
 	arrange()
+}
+func fixedSizeForWindow(h uintptr)(int,int){
+	dpi:=windowDPI(h)
+	if work,ok:=monitorWorkArea(h);ok{return fixedWindowSize(dpi,int(work.Right-work.Left),int(work.Bottom-work.Top))}
+	return fixedWindowSize(dpi,0,0)
+}
+func placeFixedWindow(h uintptr,x,y int){
+	w,hh:=fixedSizeForWindow(h)
+	if work,ok:=monitorWorkArea(h);ok{
+		x=max(int(work.Left),min(x,int(work.Right)-w))
+		y=max(int(work.Top),min(y,int(work.Bottom)-hh))
+	}
+	user.NewProc("SetWindowPos").Call(h,0,uintptr(x),uintptr(y),uintptr(w),uintptr(hh),0x4|0x10)
 }
 
 // Replace all fonts together; release only fonts we own, after controls switch.
@@ -165,7 +157,7 @@ func setScaledFonts(scale int) {
 			runtime.KeepAlive(face)
 			return f
 		}
-		f := createFace("Segoe UI")
+		f := createFace("Segoe UI Variable Text")
 		if f != 0 {
 			dc, _, _ := user.NewProc("GetDC").Call(hwnd)
 			if dc != 0 {
@@ -221,7 +213,8 @@ func buttonBackdrop(h uintptr) uintptr {
 	for _,c:=range settingsControls{if c==h{return rgb(34,34,48)}}
 	for _,c:=range gamePickerControls{if c==h{return rgb(34,34,48)}}
 	for _,c:=range editionPickerControls{if c==h{return rgb(34,34,48)}}
-	if h == launchBtn || h == alternateBtn || h == detailsBtn || h==guideBtn || h == siteBtn || h == discordBtn || h == foundBtn || h == pasteBtn || h == reinstallBtn {
+	if h==siteBtn||h==discordBtn||h==foundBtn||h==pasteBtn||h==reinstallBtn{return rgb(29,29,42)}
+	if h == launchBtn || h == alternateBtn || h == detailsBtn || h==guideBtn || h==linkConfirmBtn||h==linkCancelBtn {
 		return rgb(34,34,48)
 	}
 	if h == homeBtn || h == settingsBtn {
@@ -263,23 +256,26 @@ func paintLauncherSurface(dc uintptr) {
 		drawSurfaceText(dc,"iMorph",uiRect{nav.X+14,nav.Y+12,nav.W-24,32*l.scale/100},headingFont,rgb(231,231,242),0x8824)
 		drawSurfaceText(dc,"Beta "+launcherVersion,uiRect{nav.X+14,nav.Y+nav.H-34*l.scale/100,nav.W-24,22*l.scale/100},uiFont,rgb(156,152,174),0x8824)
 	}
-	l.y+=pageOffset(l)
-	if !settingsOpen{
+	if !settingsOpen&&!linkOpen{
 		drawSurfaceText(dc,"WORLD OF WARCRAFT",l.place(uiRect{20,48,604,23}),uiFont,rgb(223,198,150),0x8824)
 		drawSurfaceText(dc,expansionTitle(activeProfile.ID),l.place(uiRect{20,74,604,46}),expansionFont,rgb(245,245,251),0x8824)
 	}
+	l.y+=pageOffset(l)
 	if settingsOpen {for _,section:=range settingsSections{fillSurface(dc,l.place(section.Card),cardBrush,18*l.scale/100)}}
 	if gamePickerOpen{
 		height:=294
 		if editionPickerOpen{height=282}
 		fillSurface(dc,l.place(uiRect{20,196,604,height}),cardBrush,18*l.scale/100)
+	} else if linkOpen {
+		fillSurface(dc,l.place(uiRect{20,49,604,298}),cardBrush,18*l.scale/100)
 	} else if !settingsOpen {
 		fillSurface(dc,l.place(uiRect{20,198,604,322}),cardBrush,24*l.scale/100)
+		if alternativesOpen&&len(secondaryControls)>0{fillSurface(dc,l.place(uiRect{32,473,580,43}),navBrush,12*l.scale/100)}
 		line := l.place(uiRect{42,296,560,1})
 		dividerBrush := brush(rgb(57,55,73))
 		fillSurface(dc,line,dividerBrush,0)
 		gdi.NewProc("DeleteObject").Call(dividerBrush)
-		if detailsOpen||linkOpen{fillSurface(dc,l.place(uiRect{20,534+updateRowExtra(),604,210}),cardBrush,18*l.scale/100)}
+		
 	}
 }
 
@@ -327,6 +323,7 @@ func beginPageTransition(){
 	old:=previousPage
 	previousPage=key
 	if old==key||old==""||!layoutReady{return}
+	if (old=="home"||old=="game"||old=="variant")&&(key=="home"||key=="game"||key=="variant"){stopPageTransition();return}
 	if !progressMotionAllowed(){stopPageTransition();return}
 	if minimized,_,_:=user.NewProc("IsIconic").Call(hwnd);minimized!=0{stopPageTransition();return}
 	pageMotionStart=time.Now()

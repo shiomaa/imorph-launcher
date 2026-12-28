@@ -61,11 +61,11 @@ func buttonIcon(h uintptr) string {
 	case 25:
 		return "download"
 	case 26:
-		return "chevron"
+		return ""
 	case 27:
 		return "home"
 	case 12,36:
-		return "window"
+		return ""
 	case 37:
 		return "folder"
 	case 14:
@@ -361,18 +361,32 @@ func expansionTitle(id string)string{
 
 // The decoded, darkened bitmap is prepared once in the worker. GDI scales it
 // to cover the client area on repaint, with no full-window per-pixel allocation.
+var cachedArtSource *artworkFrame
+var cachedArtW,cachedArtH int
+var cachedArtPixels []uint32
+func artworkSurface(w,h int)[]uint32{
+	frame:=artworkFrames[activeProfile.ID]
+	if prefs.DisableArtwork||frame==nil||w<=0||h<=0{cachedArtSource=nil;cachedArtPixels=nil;return nil}
+	if cachedArtSource!=frame||cachedArtW!=w||cachedArtH!=h{
+		cachedArtSource=frame;cachedArtW,cachedArtH=w,h
+		cachedArtPixels=coverPixels(frame.pixels,frame.w,frame.h,w,h)
+	}
+	return cachedArtPixels
+}
 func paintExpansionBackground(dc uintptr,w,h int){
-	if prefs.DisableArtwork||w<=0||h<=0{return}
-	f:=artworkFrames[activeProfile.ID]
-	if f==nil||len(f.pixels)==0{return}
-	dw,dh:=w,h
-	if int64(f.w)*int64(h)>int64(f.h)*int64(w){dw=max(w,(f.w*h+f.h-1)/f.h)}else{dh=max(h,(f.h*w+f.w-1)/f.w)}
-	bi:=bitmapHeader{Size:40,Width:int32(f.w),Height:-int32(f.h),Planes:1,Bits:32}
-	gdi.NewProc("SetStretchBltMode").Call(dc,4)
-	gdi.NewProc("SetBrushOrgEx").Call(dc,0,0,0)
-	gdi.NewProc("StretchDIBits").Call(dc,uintptr((w-dw)/2),uintptr((h-dh)/2),uintptr(dw),uintptr(dh),0,0,uintptr(f.w),uintptr(f.h),uintptr(unsafe.Pointer(&f.pixels[0])),uintptr(unsafe.Pointer(&bi)),0,0x00CC0020)
-	runtime.KeepAlive(f)
-	runtime.KeepAlive(bi)
+	if px:=artworkSurface(w,h);len(px)>0{blitPixels(dc,0,0,int32(w),int32(h),px)}
+}
+func artworkButtonBackdrop(h uintptr)func(int,int)uint32{
+	if h!=homeBtn&&h!=settingsBtn&&h!=profileBtn&&h!=editionSelectBtn{return nil}
+	r:=getClient(hwnd);w,hh:=int(r.Right),int(r.Bottom)
+	px:=artworkSurface(w,hh)
+	pos,ok:=positionedControls[h]
+	if len(px)==0||!ok{return nil}
+	return func(x,y int)uint32{
+		x+=pos.X;y+=pos.Y
+		if x<0||y<0||x>=w||y>=hh{return 0x181824}
+		return px[y*w+x]
+	}
 }
 
 func drawProfileSelector(d *drawItem,p gameProfile,label string,fg,bg uintptr){
@@ -479,4 +493,16 @@ func advanceArtworkPrefetch(finished string){
 		requestArtwork(id)
 		if artworkRequested[id]{artworkPrefetchID=id;return}
 	}
+}
+
+func drawSettingSwitch(d *drawItem,label string,fg,bg uintptr,on bool){
+	u:=func(v int)int{return max(1,v*uiScale/100)}
+	left,top,right,bottom:=int(d.Rect.Left),int(d.Rect.Top),int(d.Rect.Right),int(d.Rect.Bottom)
+	w,h:=u(36),u(20)
+	x,y:=right-u(12)-w,top+(bottom-top-h)/2
+	track:=rgb(78,77,93);if on{track=rgb(119,78,185)}
+	blitPixels(d.DC,int32(x),int32(y),int32(w),int32(h),roundedPixels(w,h,float64(h)/2,dibColor(bg),dibColor(track),0,false))
+	knob:=u(14);kx:=x+u(3);if on{kx=x+w-u(3)-knob}
+	blitPixels(d.DC,int32(kx),int32(y+(h-knob)/2),int32(knob),int32(knob),roundedPixels(knob,knob,float64(knob)/2,dibColor(track),0xf3f1fa,0,false))
+	drawSurfaceText(d.DC,label,uiRect{left+u(12),top,max(1,x-left-u(20)),bottom-top},buttonFont,fg,0x8824)
 }

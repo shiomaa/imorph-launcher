@@ -1,3 +1,10 @@
+## 0.14.0 — Compact UI polish
+
+- Fixed 900×560 outer window at 100% DPI; scale to monitor DPI and constrain to the work area. No maximize or manual resizing.
+- Labelled installation disclosure with a grouped, neutral secondary-action band. Details open in a scroll-capable dark dialog; MEGA entry uses a separate in-window page.
+- Blend rounded navigation and selector corners with the same cached artwork pixels used for the parent background. Bilinear cover scaling once per artwork/size, not per paint.
+- Native setting switches, enabled static headings during transfers, Segoe UI Variable with fallback, and stable shared controls during transitions.
+
 # Changelog
 
 ## 0.12 — development baseline

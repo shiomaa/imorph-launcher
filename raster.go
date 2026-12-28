@@ -25,9 +25,10 @@ func roundedPixels(w, h int, radius float64, bg, fill, edge uint32, focus bool) 
 
 // The progress colour is clipped by the same antialiased outer shape.
 func roundedProgressPixels(w, h int, radius float64, bg, fill, progress, edge uint32, focus bool, percent int) []uint32 {
-	if w < 1 || h < 1 {
-		return nil
-	}
+	return roundedProgressBackdrop(w,h,radius,bg,fill,progress,edge,focus,percent,nil)
+}
+func roundedProgressBackdrop(w,h int,radius float64,bg,fill,progress,edge uint32,focus bool,percent int,backdrop func(int,int)uint32)[]uint32{
+	if w<1||h<1{return nil}
 	boundary := w * max(0, min(100, percent)) / 100
 	r := math.Min(radius, float64(min(w, h))/2)
 	pixels := make([]uint32, w*h)
@@ -44,7 +45,9 @@ func roundedProgressPixels(w, h int, radius float64, bg, fill, progress, edge ui
 			if x < boundary {
 				surface = progress
 			}
-			c := mixPixel(bg, surface, .5-d)
+			base:=bg
+			if backdrop!=nil&&d>-.5{base=backdrop(x,y)}
+			c := mixPixel(base, surface, .5-d)
 			if focus {
 				c = mixPixel(c, edge, math.Max(0, math.Min(.5-d, d+2.5)))
 			}
@@ -103,4 +106,30 @@ func smoothProgress(from,to,elapsed,duration int)int{
 	t:=float64(elapsed)/float64(duration)
 	t=1-(1-t)*(1-t)*(1-t)
 	return min(to,from+int(math.Round(float64(to-from)*t)))
+}
+
+// Bilinear cover resampling, once per frame/monitor size, not per repaint.
+func coverPixels(src []uint32,sw,sh,w,h int)[]uint32{
+	if sw<1||sh<1||w<1||h<1||len(src)!=sw*sh{return nil}
+	dst:=make([]uint32,w*h)
+	scale:=math.Max(float64(w)/float64(sw),float64(h)/float64(sh))
+	x0:=(float64(sw)-float64(w)/scale)/2
+	y0:=(float64(sh)-float64(h)/scale)/2
+	for y:=0;y<h;y++{
+		sy:=math.Max(0,math.Min(float64(sh-1),y0+(float64(y)+.5)/scale-.5))
+		iy:=int(sy);jy:=min(iy+1,sh-1);fy:=int((sy-float64(iy))*256)
+		for x:=0;x<w;x++{
+			sx:=math.Max(0,math.Min(float64(sw-1),x0+(float64(x)+.5)/scale-.5))
+			ix:=int(sx);jx:=min(ix+1,sw-1);fx:=int((sx-float64(ix))*256)
+			a,b,c,d:=src[iy*sw+ix],src[iy*sw+jx],src[jy*sw+ix],src[jy*sw+jx]
+			var v uint32
+			for shift:=uint(0);shift<24;shift+=8{
+				top:=int((a>>shift)&255)*(256-fx)+int((b>>shift)&255)*fx
+				bot:=int((c>>shift)&255)*(256-fx)+int((d>>shift)&255)*fx
+				v|=uint32((top*(256-fy)+bot*fy+32768)>>16)<<shift
+			}
+			dst[y*w+x]=v
+		}
+	}
+	return dst
 }

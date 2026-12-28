@@ -4,6 +4,14 @@ package main
 const minClientWidth = 600
 const baseClientHeight = 530
 const defaultClientWidth = 900
+const fixedOuterWidth, fixedOuterHeight = 900,560
+
+func fixedWindowSize(dpi,workW,workH int)(int,int){
+	w,h:=fixedOuterWidth*dpi/96,fixedOuterHeight*dpi/96
+	if workW>0&&w>workW{h=max(1,h*workW/w);w=workW}
+	if workH>0&&h>workH{w=max(1,w*workH/h);h=workH}
+	return w,h
+}
 const maxContentWidth = 900 // preferred content width at 96 DPI
 
 type uiRect struct{ X, Y, W, H int }
@@ -48,15 +56,9 @@ func (l uiLayout) secondary(i, n int) uiRect {
 	if n < 1 || i < 0 || i >= n {
 		return uiRect{}
 	}
-	width := 180
-	if n == 2 {
-		width = 284
-	}
-	if n == 3 {
-		width = 196
-	}
-	x := (644-n*(width+8)+8)/2 + i*(width+8)
-	return l.place(uiRect{x, 478, width, 34})
+	width:=(564-(n-1)*8)/n
+	x:=40+i*(width+8)
+	return l.place(uiRect{x,478,width,34})
 }
 
 type shellLayout struct {

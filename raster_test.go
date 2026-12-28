@@ -60,3 +60,16 @@ func TestSmoothProgress(t *testing.T){
 	for ms:=0;ms<=150;ms++{v:=smoothProgress(20,83,ms,150);if v<last||v>83{t.Fatal(v,last)};last=v}
 	if last!=83||smoothProgress(0,90,0,150)!=0||smoothProgress(0,90,150,150)!=90{t.Fatal("endpoints")}
 }
+
+func TestArtworkCornersUseActualPixels(t *testing.T){
+	back:=func(x,y int)uint32{return uint32(x+1)<<16|uint32(y+1)<<8|0x47}
+	p:=roundedProgressBackdrop(32,32,10,0x181824,0x7049b8,0x7049b8,0,false,0,back)
+	for _,xy:=range [][2]int{{0,0},{31,0},{0,31},{31,31}}{x,y:=xy[0],xy[1];if p[y*32+x]!=back(x,y){t.Fatal(x,y,p[y*32+x])}}
+	if p[16*32+16]!=0x7049b8{t.Fatal("center")}
+}
+func TestCoverPixels(t *testing.T){
+	p:=coverPixels([]uint32{0x101010,0x303030,0x505050,0x707070},2,2,2,2)
+	if len(p)!=4||p[0]!=0x101010||p[3]!=0x707070{t.Fatal(p)}
+	q:=coverPixels([]uint32{0x222222},1,1,16,9)
+	for _,v:=range q{if v!=0x222222{t.Fatal(v)}}
+}

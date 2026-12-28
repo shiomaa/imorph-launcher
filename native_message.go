@@ -133,7 +133,7 @@ func showStyledMessage(s string, flags uintptr) (uintptr, bool) {
 		modalTone = rgb(245, 194, 104)
 	case 0x40:
 		title = "Информация"
-		if head, body, ok := strings.Cut(s, "\r\n\r\n"); ok && (head == "История обновлений" || head=="Памятка iMorph") {
+		if head, body, ok := strings.Cut(s, "\r\n\r\n"); ok && (head == "История обновлений" || head=="Памятка iMorph" || head=="Подробнее") {
 			title, s = head, body
 		}
 	}

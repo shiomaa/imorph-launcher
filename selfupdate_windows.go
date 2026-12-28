@@ -40,6 +40,7 @@ func setLauncherPhase(phase,label string){
 	setButton(selfUpdateBtn,label)
 	for _,h:=range append(append([]uintptr{},settingsControls...),homeBtn,settingsBtn){
 		if h==selfUpdateBtn{continue}
+		if _,ok:=buttonLabels[h];!ok{continue}
 		if launcherBusy{enable.Call(h,0)}else{enable.Call(h,1)}
 	}
 	if phase=="handoff"||phase=="cancelling"{enable.Call(selfUpdateBtn,0)}else{enable.Call(selfUpdateBtn,1)}

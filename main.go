@@ -1009,6 +1009,7 @@ func pasteDownload() {
 		return
 	}
 	settingsOpen, detailsOpen, linkOpen = false, false, true
+	alternativesOpen=false
 	gamePickerOpen = false
 	textSet(linkEdit, "")
 	textSet(linkError, "")
@@ -1078,9 +1079,7 @@ func startDownload(link, g, m string) {
 	for _, b := range []uintptr{settingsBtn, homeBtn, alternateBtn, reinstallBtn, detailsBtn, guideBtn, siteBtn, discordBtn, foundBtn, pasteBtn, profileBtn,editionSelectBtn} {
 		enable.Call(b, 0)
 	}
-	for _, b := range settingsControls {
-		enable.Call(b, 0)
-	}
+	for _, b := range settingsControls {if _,ok:=buttonLabels[b];ok{enable.Call(b,0)}}
 	textSet(statusLabel, "Скачивание обновления")
 	textSet(foundLabel, "Подключаемся к MEGA. Текущие файлы не изменяются.")
 	setButton(launchBtn, "Отменить загрузку · 0%")
@@ -1200,29 +1199,26 @@ func installAddonOnly() {
 		message("Аддон установлен или обновлён. Если WoW открыт, может понадобиться перезапуск игры.", 0x40)
 	}
 }
-func setButton(h uintptr, label string) { buttonLabels[h] = label; textSet(h, label); invalidate(h) }
+func setButton(h uintptr, label string) {if h==0{return};if buttonLabels[h]==label{return};buttonLabels[h] = label; textSet(h, label); invalidate(h) }
+var closeAfterLaunch bool
 func keepLabel() {
-	if load().KeepOpen {
-		setButton(keepBtn, "После запуска: свернуть лаунчер")
-	} else {
-		setButton(keepBtn, "После запуска: закрыть лаунчер")
-	}
+	closeAfterLaunch=!load().KeepOpen
+	setButton(keepBtn,"Закрывать после запуска")
 }
 func syncAlternatives() {
-	home := !settingsOpen && !gamePickerOpen
+	home := !settingsOpen && !gamePickerOpen && !linkOpen
 	secondaryControls = nil
 	for _, h := range []uintptr{siteBtn, discordBtn, foundBtn, pasteBtn, reinstallBtn} {
 		showControl(h,false)
 	}
 	for _, h := range homeAlternatives {
-		if alternativesOpen || h == discordBtn {
+		if alternativesOpen {
 			secondaryControls = append(secondaryControls,h)
 			showControl(h,home)
 		}
 	}
-	label := "Установка iMorph"
-	if currentAction == "launch" { label = "Переустановка" }
-	if alternativesOpen { label = "Скрыть способы" }
+	label := "Способы установки"
+	if alternativesOpen { label = "Способы установки  ▴" } else {label+="  ▾"}
 	setButton(alternateBtn,label)
 	showControl(alternateBtn,home && len(homeAlternatives)>0)
 	if !panelBatch{arrange()}
@@ -1240,6 +1236,7 @@ func reinstallFromSite() {
 }
 
 func goHome() {
+	alternativesOpen=false
 	settingsOpen, gamePickerOpen, detailsOpen, linkOpen = false,false,false,false
 	editionPickerOpen=false
 	applyPanels()
@@ -1251,24 +1248,26 @@ func applyPanels() {
 	beginPageTransition()
 	beginPanelBatch()
 	defer endPanelBatch()
-	home := !settingsOpen && !gamePickerOpen
+	home := !settingsOpen && !gamePickerOpen && !linkOpen
 	for _, h := range []uintptr{statusLabel, foundLabel, launchBtn, detailsBtn, gameStatusLabel, morphStatusLabel, gameCaption, morphCaption,siteCaption,siteStatusLabel,guideBtn} {
 		showControl(h, home)
 	}
 	syncAlternatives()
 	for _, h := range linkControls {
-		showControl(h, home && linkOpen)
+		showControl(h, linkOpen && !settingsOpen && !gamePickerOpen)
 	}
 	for _, h := range settingsControls {
 		showControl(h, settingsOpen && !gamePickerOpen)
 	}
 	for _, h := range gamePickerControls {showControl(h,gamePickerOpen&&!editionPickerOpen)}
 	for _, h := range editionPickerControls {showControl(h,gamePickerOpen&&editionPickerOpen)}
-	for _,h:=range []uintptr{profileBtn,editionSelectBtn,gameSelectCaption,editionSelectCaption}{showControl(h,!settingsOpen)}
+	for _,h:=range []uintptr{profileBtn,editionSelectBtn,gameSelectCaption,editionSelectCaption}{showControl(h,!settingsOpen&&!linkOpen)}
 	showControl(info, home && detailsOpen)
 	showControl(selfUpdateBtn,settingsOpen && !gamePickerOpen)
 	if settingsOpen {
 		textSet(headerLabel, "Настройки")
+	} else if linkOpen {
+		textSet(headerLabel,"Установка iMorph")
 	} else {
 		textSet(headerLabel, "iMorph Launcher")
 	}
@@ -1285,6 +1284,7 @@ func applyPanels() {
 	fitPanels(delta)
 }
 func toggleSettings() {
+	alternativesOpen=false
 	editionPickerOpen=false
 	gamePickerOpen = false
 	settingsOpen = true
@@ -1293,11 +1293,9 @@ func toggleSettings() {
 	applyPanels()
 }
 func toggleDetails() {
-	detailsOpen = !detailsOpen
-	settingsOpen = false
-	gamePickerOpen = false
-	linkOpen = false
-	applyPanels()
+	body:=lastDetails
+	if body==""{body="Проверка выбранного профиля ещё не завершена."}
+	message("Подробнее\r\n\r\n"+body+"\r\nФон: "+artworkStatus(activeProfile.ID),0x40)
 }
 func chooseWow() {
 	p := choose(false)
@@ -1370,9 +1368,7 @@ func primary() {
 	case "addon":
 		installAddonOnly()
 	case "details":
-		settingsOpen = false
-		detailsOpen = true
-		applyPanels()
+		toggleDetails()
 	case "refresh":
 		refreshMode(true)
 	case "wow":
@@ -1399,20 +1395,21 @@ func wnd(h, m, w, l uintptr) uintptr {
 	case 0x24: // WM_GETMINMAXINFO
 		if l != 0 {
 			v := (*minMaxInfo)(unsafe.Pointer(l))
-			dpi := windowDPI(h)
-			mw,mh:=outerSize(minClientWidth*dpi/96,(baseClientHeight+currentExtra())*dpi/96)
-			if work,ok:=monitorWorkArea(h);ok{mw=min(mw,int(work.Right-work.Left));mh=min(mh,int(work.Bottom-work.Top))}
-			v.MinTrack.X=int32(mw)
-			v.MinTrack.Y=int32(mh)
+			mw,mh:=fixedSizeForWindow(h)
+			v.MinTrack.X,v.MinTrack.Y=int32(mw),int32(mh)
+			v.MaxTrack.X,v.MaxTrack.Y=int32(mw),int32(mh)
 		}
 		return 0
 	case 0x02E0: // WM_DPICHANGED: use the suggested physical monitor rectangle.
 		if l != 0 {
 			r := (*rect)(unsafe.Pointer(l))
-			user.NewProc("SetWindowPos").Call(h, 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), 0x4|0x10)
+			stopPageTransition()
+			placeFixedWindow(h,int(r.Left),int(r.Top))
 			fitPanels(0)
 		}
 		return 0
+	case 0x112: // WM_SYSCOMMAND: block maximize/size, preserve minimize and restore.
+		if w&0xfff0==0xf030||w&0xfff0==0xf000{return 0}
 	case 5: // WM_SIZE
 		if layoutReady && w != 1 {
 			arrange()
@@ -1474,9 +1471,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 		for _, b := range []uintptr{settingsBtn, homeBtn, alternateBtn, reinstallBtn, detailsBtn, guideBtn, launchBtn, siteBtn, discordBtn, foundBtn, pasteBtn, profileBtn,editionSelectBtn} {
 			enable.Call(b, 1)
 		}
-		for _, b := range settingsControls {
-			enable.Call(b, 1)
-		}
+		for _, b := range settingsControls {if _,ok:=buttonLabels[b];ok{enable.Call(b,1)}}
 		defer os.RemoveAll(result.dir)
 		if downloadCancelled {
 			refresh()
@@ -1575,7 +1570,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 			reinstallFromSite()
 		case 26:
 			alternativesOpen = !alternativesOpen
-			syncAlternatives()
+			applyPanels()
 		case 27:
 			goHome()
 		case 30, 31, 32, 33, 34, 35:
@@ -1674,14 +1669,9 @@ func wnd(h, m, w, l uintptr) uintptr {
 				fill = rgb(100, 62, 174)
 				edge = rgb(156, 115, 230)
 			}
-			if d.Hwnd == pasteBtn || d.Hwnd == settingsPasteBtn || d.Hwnd == linkConfirmBtn {
-				fill = rgb(36, 74, 130)
-				edge = rgb(100, 150, 213)
-			}
-			if d.Hwnd == foundBtn || d.Hwnd == settingsZipBtn {
-				fill = rgb(28, 78, 75)
-				edge = rgb(78, 155, 143)
-			}
+			if d.Hwnd == linkConfirmBtn {fill=rgb(100,62,174);edge=rgb(156,115,230)}
+			if d.Hwnd==alternateBtn&&alternativesOpen{fill=rgb(74,52,108)}
+			if d.Hwnd==siteBtn||d.Hwnd==discordBtn||d.Hwnd==foundBtn||d.Hwnd==pasteBtn||d.Hwnd==reinstallBtn{fill=rgb(51,48,68)}
 
 			if d.State&0x4 != 0 {
 				fill = rgb(34, 34, 48)
@@ -1714,7 +1704,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 				pixels=roundedProgressPixels(int(width),int(height),radius,dibColor(back),dibColor(fill),dibColor(rgb(112,75,190)),dibColor(edge),focus,visibleLauncherProgress())
 				fg=rgb(231,231,242)
 			} else {
-				pixels = roundedPixels(int(width), int(height), radius, dibColor(back), dibColor(fill), dibColor(edge), focus)
+				pixels = roundedProgressBackdrop(int(width),int(height),radius,dibColor(back),dibColor(fill),dibColor(fill),dibColor(edge),focus,0,artworkButtonBackdrop(d.Hwnd))
 			}
 			blitPixels(d.DC, d.Rect.Left, d.Rect.Top, width, height, pixels)
 			gdi.NewProc("SetBkMode").Call(d.DC, 1)
@@ -1733,6 +1723,8 @@ func wnd(h, m, w, l uintptr) uintptr {
 				drawEditionCard(d,editionInfos[int(d.CtlID)-21],fg)
 			} else if d.CtlID >=30 && d.CtlID<=35 {
 				drawGameChoice(d,gameProfiles[int(d.CtlID)-30],label,fg,fill)
+			} else if d.Hwnd==keepBtn||d.Hwnd==artworkToggleBtn {
+				on:=closeAfterLaunch;if d.Hwnd==artworkToggleBtn{on=!prefs.DisableArtwork};drawSettingSwitch(d,label,fg,fill,on)
 			} else { drawButtonContent(d,label,fg,fill) }
 
 			selectObject.Call(d.DC, oldFont)
@@ -1780,7 +1772,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.11")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.14.0")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))
@@ -1793,8 +1785,7 @@ func main() {
 	if a == 0 {
 		return
 	}
-	dpi := windowDPI(0)
-	ow, oh := outerSize(defaultClientWidth*dpi/96, baseClientHeight*dpi/96)
+	ow,oh:=fixedWindowSize(windowDPI(0),0,0)
 	hwnd, _, _ = create.Call(0x02000000, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)), windowStyle, 0x80000000, 0x80000000, uintptr(ow), uintptr(oh), 0, 0, instance, 0)
 	runtime.KeepAlive(class)
 	runtime.KeepAlive(title)
@@ -1864,17 +1855,17 @@ func main() {
 	for _,h:=range append(append([]uintptr{},gamePickerControls...),editionPickerControls...){showControl(h,false)}
 	updateProfileUI()
 	keepLabel()
-	linkHeading = child("STATIC", "Ссылка на скачивание MEGA", 20, 538, 604, 30, 0, 0)
-	linkHint := child("STATIC", "Вставь полную ссылку из официального релиза, включая ключ после #.\r\nФормат: https://mega.nz/file/ID#КЛЮЧ", 20, 572, 604, 50, 0, 0)
-	linkEdit = child("EDIT", "", 20, 624, 604, 32, 19, 0x00010080)
+	linkHeading = child("STATIC", "Ссылка на скачивание MEGA", 34, 69, 576, 30, 0, 0)
+	linkHint := child("STATIC", "Вставь полную ссылку из официального релиза, включая ключ после #.\r\nФормат: https://mega.nz/file/ID#КЛЮЧ", 34, 112, 576, 50, 0, 0)
+	linkEdit = child("EDIT", "", 34, 176, 576, 36, 19, 0x00010080)
 	send.Call(linkEdit, 0x00D3, 3, 12|(12<<16)) // EM_SETMARGINS
 	send.Call(linkEdit, 0x00C5, 2048, 0)        // EM_SETLIMITTEXT
 	cue, _ := syscall.UTF16PtrFromString("https://mega.nz/file/…#…")
 	send.Call(linkEdit, 0x1501, 1, uintptr(unsafe.Pointer(cue))) // EM_SETCUEBANNER
 	runtime.KeepAlive(cue)
-	linkError = child("STATIC", "", 20, 662, 604, 26, 0, 0)
-	linkConfirmBtn = child("BUTTON", "Скачать", 20, 694, 297, 38, 18, 0x1000B)
-	linkCancelBtn = child("BUTTON", "Отмена", 327, 694, 297, 38, 20, 0x1000B)
+	linkError = child("STATIC", "", 34, 224, 576, 48, 0, 0)
+	linkConfirmBtn = child("BUTTON", "Скачать", 34, 285, 282, 42, 18, 0x1000B)
+	linkCancelBtn = child("BUTTON", "Отмена", 328, 285, 282, 42, 20, 0x1000B)
 	linkControls = []uintptr{linkHeading, linkHint, linkEdit, linkError, linkConfirmBtn, linkCancelBtn}
 	for _, h := range linkControls {
 		showControl(h, false)
@@ -1888,6 +1879,9 @@ func main() {
 	enable.Call(launchBtn, 0)
 
 	layoutReady = true
+	var initialRect rect
+	user.NewProc("GetWindowRect").Call(hwnd,uintptr(unsafe.Pointer(&initialRect)))
+	placeFixedWindow(hwnd,int(initialRect.Left),int(initialRect.Top))
 	fitPanels(0)
 	syscall.NewLazyDLL("shell32.dll").NewProc("DragAcceptFiles").Call(hwnd, 1)
 	user.NewProc("ShowWindow").Call(hwnd, 5)
