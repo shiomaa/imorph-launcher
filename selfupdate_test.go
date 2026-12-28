@@ -111,3 +111,19 @@ func TestSecureUpdateURL(t *testing.T) {
 		t.Fatal("valid HTTPS rejected")
 	}
 }
+
+func TestGitHubReleaseSelection(t *testing.T) {
+	makeRelease:=func(v string) githubRelease {
+		tag:="v"+v+"-beta"
+		name:="iMorphLauncher_Setup_"+v+".exe"
+		return githubRelease{Tag:tag,Prerelease:true,Assets:[]githubAsset{{Name:name,State:"uploaded",URL:githubAssetRoot+tag+"/"+name,Digest:"sha256:"+fmt.Sprintf("%x",sha256.Sum256([]byte("fixture"))),Size:7}}}
+	}
+	a,b:=makeRelease("0.13.2"),makeRelease("0.14")
+	bad:=makeRelease("0.15");bad.Assets[0].Digest=""
+	draft:=makeRelease("0.16");draft.Draft=true
+	foreign:=makeRelease("0.17");foreign.Assets[0].URL="https://example.org/setup.exe"
+	got,e:=selectGitHubRelease([]githubRelease{a,draft,foreign,b,bad,makeRelease("0.12")},"0.13.1")
+	if e!=nil || got.Version!="0.14" || got.URL!=b.Assets[0].URL {t.Fatalf("%+v %v",got,e)}
+	got,e=selectGitHubRelease([]githubRelease{draft,foreign,bad,makeRelease("0.13.1")},"0.13.1")
+	if e!=nil || got.Version!="" {t.Fatalf("invalid update: %+v %v",got,e)}
+}

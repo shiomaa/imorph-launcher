@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const launcherVersion = "0.13"
+const launcherVersion = "0.13.1"
 const maxInstallerBytes = 32 << 20
 const maxReleaseBytes = 64 << 10
 
@@ -192,4 +192,70 @@ func downloadLauncherInstaller(ctx context.Context, c *http.Client, r launcherRe
 	}
 	ok = true
 	return path, nil
+}
+
+
+// Default beta channel trusts the fixed GitHub repository over HTTPS and
+// requires GitHub's uploaded-asset SHA-256. A configured Ed25519 channel
+// remains separate and never falls back to this channel after a failure.
+const githubReleaseAPI = "https://api.github.com/repos/shiomaa/imorph-launcher/releases?per_page=100"
+const githubAssetRoot = "https://github.com/shiomaa/imorph-launcher/releases/download/"
+
+type githubAsset struct {
+	Name string `json:"name"`
+	State string `json:"state"`
+	URL string `json:"browser_download_url"`
+	Digest string `json:"digest"`
+	Size int64 `json:"size"`
+}
+type githubRelease struct {
+	Tag string `json:"tag_name"`
+	Draft bool `json:"draft"`
+	Prerelease bool `json:"prerelease"`
+	Assets []githubAsset `json:"assets"`
+}
+
+func selectGitHubRelease(releases []githubRelease, current string) (launcherRelease, error) {
+	var best launcherRelease
+	for _, r := range releases {
+		if r.Draft || !strings.HasPrefix(r.Tag,"v") { continue }
+		version := strings.TrimPrefix(r.Tag,"v")
+		if r.Prerelease {
+			if !strings.HasSuffix(version,"-beta") { continue }
+			version = strings.TrimSuffix(version,"-beta")
+		}
+		if !launcherVersionPattern.MatchString(version) || !newerLauncherVersion(version,current) { continue }
+		if best.Version != "" && !newerLauncherVersion(version,best.Version) { continue }
+		name := "iMorphLauncher_Setup_"+version+".exe"
+		expectedURL := githubAssetRoot+r.Tag+"/"+name
+		for _, a := range r.Assets {
+			if a.Name != name || a.State != "uploaded" || a.URL != expectedURL || a.Size <= 0 || a.Size > maxInstallerBytes || !strings.HasPrefix(a.Digest,"sha256:") { continue }
+			hash := strings.TrimPrefix(a.Digest,"sha256:")
+			digest,e := hex.DecodeString(hash)
+			if e != nil || len(digest)!=32 { continue }
+			best=launcherRelease{Version:version,Platform:"windows-amd64",URL:a.URL,SHA256:hash,Size:a.Size,Notes:"Источник: shiomaa/imorph-launcher. Целостность проверяется по SHA-256 GitHub; независимая подпись релиза не используется."}
+			break
+		}
+	}
+	return best,nil
+}
+
+func fetchGitHubRelease(ctx context.Context,c *http.Client) (launcherRelease,error) {
+	// API redirects are not accepted: metadata must come from the pinned endpoint.
+	req,e := http.NewRequestWithContext(ctx,http.MethodGet,githubReleaseAPI,nil)
+	if e!=nil { return launcherRelease{},e }
+	req.Header.Set("Accept","application/vnd.github+json")
+	req.Header.Set("User-Agent","iMorphLauncher/"+launcherVersion)
+	req.Header.Set("X-GitHub-Api-Version","2022-11-28")
+	res,e := c.Do(req)
+	if e!=nil { return launcherRelease{},e }
+	defer res.Body.Close()
+	if res.StatusCode!=200 || res.Request==nil || res.Request.URL.String()!=githubReleaseAPI { return launcherRelease{},fmt.Errorf("GitHub: HTTP %d или неожиданный адрес",res.StatusCode) }
+	const maxMetadata=4<<20
+	raw,e:=io.ReadAll(io.LimitReader(res.Body,maxMetadata+1))
+	if e!=nil { return launcherRelease{},e }
+	if len(raw)>maxMetadata { return launcherRelease{},errors.New("Слишком большой ответ GitHub") }
+	var releases []githubRelease
+	if e=json.Unmarshal(raw,&releases);e!=nil { return launcherRelease{},e }
+	return selectGitHubRelease(releases,launcherVersion)
 }

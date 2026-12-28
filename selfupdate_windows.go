@@ -45,24 +45,22 @@ func checkLauncherUpdate() {
 		return
 	}
 	raw, e := os.ReadFile(launcherUpdateConfigPath)
-	if errors.Is(e, os.ErrNotExist) {
-		message("Канал самообновления ещё не настроен.\r\n\r\nДля него нужна постоянная страница релизов и публичный ключ подписи. До настройки устанавливай новые версии обычным установщиком.\r\n\r\nФайл настройки: "+launcherUpdateConfigPath, 0x40)
-		return
-	}
+	useGitHub := errors.Is(e,os.ErrNotExist)
 	var cfg updateConfig
-	if e != nil || len(raw) > 8192 || json.Unmarshal(raw, &cfg) != nil {
-		message("Не удалось прочитать настройки канала обновлений.", 0x30)
-		return
-	}
-	if _, e = validateUpdateConfig(cfg); e != nil {
-		message(e.Error(), 0x30)
-		return
+	if !useGitHub {
+		if e != nil || len(raw)>8192 || json.Unmarshal(raw,&cfg)!=nil {
+			message("Не удалось прочитать настройки подписанного канала обновлений.",0x30)
+			return
+		}
+		if _,e=validateUpdateConfig(cfg);e!=nil {message(e.Error(),0x30);return}
 	}
 	launcherUpdateBusy(true, "Проверяем лаунчер…")
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		r, e := fetchLauncherRelease(ctx, updateHTTP(), cfg, time.Now())
+		var r launcherRelease
+		var e error
+		if useGitHub { r,e=fetchGitHubRelease(ctx,updateHTTP()) } else { r,e=fetchLauncherRelease(ctx,updateHTTP(),cfg,time.Now()) }
 		launcherUpdates <- launcherUpdateResult{Release: r, Err: e}
 		user.NewProc("PostMessageW").Call(hwnd, 0x8010, 0, 0)
 	}()

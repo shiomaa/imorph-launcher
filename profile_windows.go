@@ -118,6 +118,7 @@ func changeProfile(p gameProfile, ed string) {
 	refresh()
 }
 func updateProfileUI() {
+	updateGameIcon(activeProfile,gamePath)
 	if profileBtn != 0 {
 		setButton(profileBtn, activeProfile.Label+" · "+activeEdition)
 	}
@@ -137,7 +138,7 @@ func updateProfileUI() {
 		}
 	}
 	if hwnd != 0 {
-		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.13 (preview 2)")
+		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.13.1")
 	}
 }
 func gameMenu() {
@@ -158,7 +159,9 @@ func updateGameChoices() {
 		if p.ID == activeProfile.ID {
 			label = "✓ " + label
 		}
-		if st, e := os.Stat(detectGamePath(p, "")); e != nil || !st.Mode().IsRegular() {
+		path := detectGamePath(p,"")
+		updateGameIcon(p,path)
+		if st, e := os.Stat(path); e != nil || !st.Mode().IsRegular() {
 			label += " — не установлен"
 		} else {
 			label += " — найден"

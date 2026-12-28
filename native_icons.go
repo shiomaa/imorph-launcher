@@ -4,6 +4,7 @@ package main
 
 import (
 	"runtime"
+	"os"
 	"syscall"
 	"unsafe"
 )
@@ -215,7 +216,7 @@ func drawGameBanner(d *drawItem, fg,bg,edge uintptr) {
 	sel.Call(d.DC,oldBrush)
 	sel.Call(d.DC,oldPen)
 	gdi.NewProc("DeleteObject").Call(pen)
-	drawNativeIcon(d.DC,"chevron",int32(cx-u(11)),int32(cy-u(11)),int32(u(22)),fg,bg)
+	drawGameIcon(d.DC,activeProfile,cx-u(32),cy-u(32),u(64),fg,bg)
 	title := activeProfile.Short
 	switch activeProfile.ID {
 	case "retail": title="MIDNIGHT"
@@ -229,4 +230,45 @@ func drawGameBanner(d *drawItem, fg,bg,edge uintptr) {
 	drawSurfaceText(d.DC,"WORLD OF WARCRAFT",uiRect{left+u(20),top+u(9),w,u(23)},uiFont,rgb(223,198,150),0x8824)
 	drawSurfaceText(d.DC,title,uiRect{left+u(20),top+u(34),w,u(41)},statusFont,fg,0x8824)
 	drawSurfaceText(d.DC,activeEdition+"  ·  Игра и вариант",uiRect{left+u(20),top+u(83),w,u(27)},buttonFont,fg,0x8824)
+}
+
+// Extract the actual icon resources from the user's installed WoW executable.
+// No third-party game artwork is bundled or fetched. Cached handles are owned
+// by this process and are released when the UI closes.
+type cachedGameIcon struct { Path string; Handle uintptr }
+var gameIcons = map[string]cachedGameIcon{}
+
+func updateGameIcon(p gameProfile,path string) {
+	old,ok:=gameIcons[p.ID]
+	if ok && old.Path==path && old.Handle!=0 {return}
+	if old.Handle!=0 {user.NewProc("DestroyIcon").Call(old.Handle)}
+	delete(gameIcons,p.ID)
+	if st,e:=os.Stat(path);e!=nil || !st.Mode().IsRegular(){return}
+	if actual,ok:=profileForPath(path);!ok || actual.ID!=p.ID{return}
+	name,e:=syscall.UTF16PtrFromString(path)
+	if e!=nil{return}
+	var icon uintptr
+	n,_,_:=syscall.NewLazyDLL("shell32.dll").NewProc("ExtractIconExW").Call(uintptr(unsafe.Pointer(name)),0,uintptr(unsafe.Pointer(&icon)),0,1)
+	runtime.KeepAlive(name)
+	if n==1 && icon!=0 {gameIcons[p.ID]=cachedGameIcon{path,icon}} else if icon!=0 {user.NewProc("DestroyIcon").Call(icon)}
+}
+func releaseGameIcons(){
+	for _,v:=range gameIcons {if v.Handle!=0 {user.NewProc("DestroyIcon").Call(v.Handle)}}
+	gameIcons=map[string]cachedGameIcon{}
+}
+func drawGameIcon(dc uintptr,p gameProfile,x,y,size int,fg,bg uintptr){
+	if v:=gameIcons[p.ID];v.Handle!=0 {
+		user.NewProc("DrawIconEx").Call(dc,uintptr(x),uintptr(y),v.Handle,uintptr(size),uintptr(size),0,0,3)
+		return
+	}
+	// Uninstalled clients have a neutral monitor glyph, not a fake WoW logo.
+	drawNativeIcon(dc,"window",int32(x),int32(y),int32(size),fg,bg)
+}
+func drawGameChoice(d *drawItem, p gameProfile,label string,fg,bg uintptr){
+	scale:=max(1,uiScale)
+	size:=28*scale/100
+	x,y:=int(d.Rect.Left)+14*scale/100,int(d.Rect.Top)+(int(d.Rect.Bottom-d.Rect.Top)-size)/2
+	drawGameIcon(d.DC,p,x,y,size,fg,bg)
+	left:=x+size+12*scale/100
+	drawSurfaceText(d.DC,label,uiRect{left,int(d.Rect.Top),int(d.Rect.Right)-left-8*scale/100,int(d.Rect.Bottom-d.Rect.Top)},buttonFont,fg,0x8824)
 }

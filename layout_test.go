@@ -64,12 +64,12 @@ func TestFullscreenKeepsReadableTypographyAndBoundedWidth(t *testing.T) {
 
 func TestLayoutRespectsMonitorDPI(t *testing.T) {
 	for _, dpi := range []int{96, 120, 144, 192} {
-		l := makeLayoutForDPI(2560, 1380, 200, dpi)
+		l := makeLayoutForDPI(2560, 1600, 200, dpi)
 		if l.scale != dpi*100/96 || l.width > maxContentWidth*dpi/96 {
 			t.Fatalf("dpi %d: %+v", dpi, l)
 		}
 		p := l.place(uiRect{20, 475, 604, 34})
-		if p.X < 0 || p.Y < 0 || p.X+p.W > 2560 || p.Y+p.H > 1380 {
+		if p.X < 0 || p.Y < 0 || p.X+p.W > 2560 || p.Y+p.H > 1600 {
 			t.Fatalf("dpi %d: out of bounds %+v", dpi, p)
 		}
 	}
@@ -125,4 +125,9 @@ func TestHomeCardGeometry(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestDPIHeightConstrained(t *testing.T) {
+	l:=makeLayoutForDPI(2560,1380,200,192)
+	if l.scale>=200 || l.scale!=1380*100/(baseClientHeight+200) {t.Fatalf("expected height-constrained DPI: %+v",l)}
 }

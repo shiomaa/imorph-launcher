@@ -1233,6 +1233,8 @@ func chooseWow() {
 		return
 	}
 	gamePath = p
+	updateGameIcon(activeProfile,gamePath)
+	invalidate(profileBtn)
 	prefs.Paths[activeProfile.ID] = p
 	if e := persistPrefs(); e != nil {
 		message(e.Error(), 0x30)
@@ -1606,13 +1608,16 @@ func wnd(h, m, w, l uintptr) uintptr {
 				font = primaryFont
 			}
 			oldFont, _, _ := selectObject.Call(d.DC, font)
-			if d.Hwnd == profileBtn { drawGameBanner(d,fg,fill,edge) } else { drawButtonContent(d, label, fg, fill) }
+			if d.Hwnd == profileBtn { drawGameBanner(d,fg,fill,edge) } else if d.CtlID >=30 && d.CtlID<=35 {
+				drawGameChoice(d,gameProfiles[int(d.CtlID)-30],label,fg,fill)
+			} else { drawButtonContent(d,label,fg,fill) }
 
 			selectObject.Call(d.DC, oldFont)
 			return 1
 		}
 	case 2:
 		user.NewProc("KillTimer").Call(hwnd,42)
+		releaseGameIcons()
 		user.NewProc("PostQuitMessage").Call(0)
 		return 0
 	}
@@ -1650,7 +1655,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13 (preview 2)")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.1")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))
