@@ -69,6 +69,8 @@ func buttonIcon(h uintptr) string {
 		return "home"
 	case 12,36:
 		return "window"
+	case 37:
+		return "folder"
 	case 14:
 		return "info"
 	case 15:
@@ -264,12 +266,14 @@ var artworkSources=map[string][]string{
 }
 const maxArtBytes=24<<20
 type artworkFrame struct {w,h int; pixels []uint32}
-type artworkResult struct{id string; frame *artworkFrame; err string}
+type artworkResult struct{id string; frame *artworkFrame; err string; generation uint64; imported bool}
 var artworkResults=make(chan artworkResult,8)
 var artworkRequested=map[string]bool{}
 var artworkLastTry=map[string]time.Time{}
 var artworkFrames=map[string]*artworkFrame{}
 var artworkErrors=map[string]string{}
+var artworkGeneration=map[string]uint64{}
+var artworkImporting=map[string]bool{}
 
 func decodeArtwork(b []byte)image.Image{
 	if len(b)==0||len(b)>maxArtBytes{return nil}
@@ -281,12 +285,12 @@ func decodeArtwork(b []byte)image.Image{
 }
 func loadArtwork(id string)(image.Image,string){
 	dir:=filepath.Join(base,"Artwork")
-	for _,ext:=range []string{".jpg",".png",".jpeg",".cache"}{
+	for _,ext:=range []string{".user",".jpg",".png",".jpeg",".cache"}{
 		f,e:=os.Open(filepath.Join(dir,id+ext));if e!=nil{continue}
 		b,e:=io.ReadAll(io.LimitReader(f,maxArtBytes+1));f.Close()
 		if e==nil{if img:=decodeArtwork(b);img!=nil{return img,""}}
 	}
-	c:=http.Client{Timeout:12*time.Second,CheckRedirect:func(req *http.Request,via []*http.Request)error{
+	c:=http.Client{Timeout:45*time.Second,CheckRedirect:func(req *http.Request,via []*http.Request)error{
 		if len(via)>3||req.URL.Scheme!="https"||(req.URL.Hostname()!="bnetcmsus-a.akamaihd.net"&&req.URL.Hostname()!="nie.res.netease.com"){return http.ErrUseLastResponse}
 		return nil
 	}}
@@ -294,11 +298,12 @@ func loadArtwork(id string)(image.Image,string){
 	for _,url:=range artworkSources[id]{
 		req,e:=http.NewRequest("GET",url,nil);if e!=nil{continue}
 		req.Header.Set("Accept","image/png,image/jpeg")
+		if strings.Contains(url,"akamaihd.net"){req.Header.Set("Referer","https://news.blizzard.com/")}
 		req.Header.Set("User-Agent","Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
 		res,e:=c.Do(req);if e!=nil{problems=append(problems,e.Error());continue}
 		b,e:=io.ReadAll(io.LimitReader(res.Body,maxArtBytes+1));res.Body.Close()
 		if res.StatusCode!=200{problems=append(problems,fmt.Sprintf("HTTP %d",res.StatusCode));continue}
-		if e!=nil{problems=append(problems,e.Error());continue}
+		if e!=nil{problems=append(problems,"Загрузка изображения: "+e.Error());continue}
 		img:=decodeArtwork(b);if img==nil{problems=append(problems,"Формат или размер изображения не поддерживается: "+res.Header.Get("Content-Type"));continue}
 		if os.MkdirAll(dir,0755)==nil{
 			// Cache downloads separately from user overrides.
@@ -334,13 +339,17 @@ func requestArtwork(id string){
 	if prefs.DisableArtwork||artworkFrames[id]!=nil||artworkRequested[id]||time.Since(artworkLastTry[id])<30*time.Second{return}
 	artworkRequested[id]=true
 	artworkLastTry[id]=time.Now()
+	artworkGeneration[id]++
+	generation:=artworkGeneration[id]
 	window:=hwnd
-	go func(){img,e:=loadArtwork(id);artworkResults<-artworkResult{id,makeArtworkFrame(img),e};user.NewProc("PostMessageW").Call(window,0x8013,0,0)}()
+	go func(){img,e:=loadArtwork(id);artworkResults<-artworkResult{id:id,frame:makeArtworkFrame(img),err:e,generation:generation};user.NewProc("PostMessageW").Call(window,0x8013,0,0)}()
 }
 func finishArtwork(){
 	select{
 	case result:=<-artworkResults:
+		if result.generation!=artworkGeneration[result.id]{return}
 		delete(artworkRequested,result.id)
+		delete(artworkImporting,result.id)
 		artworkErrors[result.id]=result.err
 		if result.frame!=nil{artworkFrames[result.id]=result.frame}
 		if result.id==activeProfile.ID{
@@ -348,6 +357,7 @@ func finishArtwork(){
 			artworkLabel()
 			user.NewProc("RedrawWindow").Call(hwnd,0,0,0x185)
 		}
+		if result.imported&&result.err!=""{message("Не удалось сохранить фон.\r\n"+result.err,0x30)}
 	default:
 	}
 }
@@ -400,4 +410,46 @@ func artworkStatus(id string)string{
 	if artworkRequested[id]{return "Загрузка изображения"}
 	if e:=artworkErrors[id];e!=""{return e}
 	return "Ожидание загрузки"
+}
+
+func importArtworkFile(id,path string)(*artworkFrame,error){
+	f,e:=os.Open(path)
+	if e!=nil{return nil,e}
+	b,e:=io.ReadAll(io.LimitReader(f,maxArtBytes+1));f.Close()
+	if e!=nil{return nil,e}
+	img:=decodeArtwork(b)
+	if img==nil{return nil,fmt.Errorf("Нужен корректный JPG или PNG (до 24 МБ и 16 мегапикселей)")}
+	dir:=filepath.Join(base,"Artwork")
+	if e=os.MkdirAll(dir,0755);e!=nil{return nil,e}
+	tmp,e:=os.CreateTemp(dir,"import-*.tmp")
+	if e!=nil{return nil,e}
+	name:=tmp.Name()
+	defer os.Remove(name)
+	_,e=tmp.Write(b);ce:=tmp.Close()
+	if e==nil{e=ce}
+	if e!=nil{return nil,e}
+	if e=os.Rename(name,filepath.Join(dir,id+".user"));e!=nil{return nil,e}
+	return makeArtworkFrame(img),nil
+}
+func chooseArtwork(){
+	id:=activeProfile.ID
+	if artworkImporting[id]{return}
+	path:=chooseFile("Изображения (*.jpg;*.jpeg;*.png)\x00*.jpg;*.jpeg;*.png\x00\x00","Фон для "+activeProfile.Label,downloads())
+	if path==""{return}
+	old:=prefs.DisableArtwork
+	prefs.DisableArtwork=false
+	if e:=persistPrefs();e!=nil{prefs.DisableArtwork=old;message(e.Error(),0x30);return}
+	artworkGeneration[id]++
+	generation:=artworkGeneration[id]
+	artworkImporting[id]=true
+	artworkRequested[id]=true
+	artworkLabel()
+	window:=hwnd
+	go func(){
+		frame,e:=importArtworkFile(id,path)
+		errText:=""
+		if e!=nil{errText=e.Error()}
+		artworkResults<-artworkResult{id:id,frame:frame,err:errText,generation:generation,imported:true}
+		user.NewProc("PostMessageW").Call(window,0x8013,0,0)
+	}()
 }

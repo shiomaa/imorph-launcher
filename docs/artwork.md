@@ -19,3 +19,5 @@ Publisher pages:
 - https://wow.blizzard.cn/news/trr/20260724/43039_1308957.html
 
 0.13.5: Midnight and Forever have additional official publisher media fallbacks. If downloads fail, Details reports HTTP/network/format errors and the active home page retries at most once per 30 seconds. Local JPEG/PNG overrides remain available; no AI assets are used.
+
+0.13.8: Settings > Фон из файла imports a local JPG/PNG for the currently selected game. The validated file is copied to Artwork/<profile>.user and takes priority over cached web art. It is not uploaded or distributed. The network timeout is 45 seconds per attempt; no recurring network timer is added.

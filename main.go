@@ -853,7 +853,13 @@ func choose(zipFile bool) string {
 	if zipFile {
 		filter = "ZIP (*.zip)\x00*.zip\x00\x00"
 		title = "Выбери оригинальный ZIP iMorph"
-	} // UTF16FromString rejects internal NUL; construct manually.
+	}
+	initial:=filepath.Dir(gamePath)
+	if zipFile {initial=downloads()}
+	return chooseFile(filter,title,initial)
+}
+func chooseFile(filter,title,initial string) string {
+	// UTF16FromString rejects internal NUL; construct manually.
 	f := []uint16{}
 	for _, c := range filter {
 		f = append(f, uint16(c))
@@ -861,12 +867,7 @@ func choose(zipFile bool) string {
 	tt, _ := syscall.UTF16PtrFromString(title)
 	buf := make([]uint16, 32768)
 	o := ofn{Owner: hwnd, Filter: uintptr(unsafe.Pointer(&f[0])), FilterIndex: 1, File: uintptr(unsafe.Pointer(&buf[0])), MaxFile: uint32(len(buf)), Title: uintptr(unsafe.Pointer(tt)), Flags: 0x1000 | 0x800 | 0x8 | 0x80000}
-	var init *uint16
-	if zipFile {
-		init, _ = syscall.UTF16PtrFromString(downloads())
-	} else {
-		init, _ = syscall.UTF16PtrFromString(filepath.Dir(gamePath))
-	}
+	init,_:=syscall.UTF16PtrFromString(initial)
 	o.InitialDir = uintptr(unsafe.Pointer(init))
 	o.Size = uint32(unsafe.Sizeof(o))
 	v, _, _ := dialog.NewProc("GetOpenFileNameW").Call(uintptr(unsafe.Pointer(&o)))
@@ -1561,6 +1562,8 @@ func wnd(h, m, w, l uintptr) uintptr {
 			setDiscordChannel()
 		case 36:
 			toggleArtwork()
+		case 37:
+			chooseArtwork()
 		case 24:
 			checkLauncherUpdate()
 		case 25:
@@ -1768,7 +1771,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.7")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.8")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))
@@ -1828,8 +1831,9 @@ func main() {
 	behaviorSection=settingChild("STATIC","Поведение приложения",g0.Heading,0,0)
 	keepBtn=settingChild("BUTTON","",g0.Rows[0],12,0x1000B)
 	artworkToggleBtn=settingChild("BUTTON","",g0.Rows[1],36,0x1000B)
+	artworkImportBtn:=settingChild("BUTTON","Фон из файла",g0.Rows[2],37,0x1000B)
 	serviceSection=settingChild("STATIC","Обслуживание",g1.Heading,0,0)
-	settingsControls=append(settingsControls,behaviorSection,keepBtn,artworkToggleBtn,serviceSection,
+	settingsControls=append(settingsControls,behaviorSection,keepBtn,artworkToggleBtn,artworkImportBtn,serviceSection,
 		settingChild("BUTTON","Расположение игры",g1.Rows[0],6,0x1000B),
 		settingChild("BUTTON","История обновлений",g1.Rows[1],16,0x1000B),
 		settingChild("BUTTON","Открыть Discord",g1.Rows[2],10,0x1000B),
@@ -1894,6 +1898,6 @@ func main() {
 }
 
 func canSelectWhileChecking(id uintptr)bool{
- switch id {case 7,28,21,22,23,27,11,14,30,31,32,33,34,35,8,10,29,36,24:return true}
+ switch id {case 7,28,21,22,23,27,11,14,30,31,32,33,34,35,8,10,29,36,37,24:return true}
  return false
 }

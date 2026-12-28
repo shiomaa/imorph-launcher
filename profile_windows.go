@@ -142,7 +142,7 @@ func updateProfileUI() {
 		}
 	}
 	if hwnd != 0 {
-		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.13.7")
+		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.13.8")
 		user.NewProc("InvalidateRect").Call(hwnd,0,1)
 	}
 }
@@ -298,7 +298,7 @@ func pollGameIndicator(force bool) {
 }
 
 func artworkLabel(){
-	if prefs.DisableArtwork{setButton(artworkToggleBtn,"Тематический фон: выключен")}else if artworkFrames[activeProfile.ID]!=nil{setButton(artworkToggleBtn,"Тематический фон: включён")}else if artworkRequested[activeProfile.ID]{setButton(artworkToggleBtn,"Тематический фон: загрузка")}else if artworkErrors[activeProfile.ID]!=""{setButton(artworkToggleBtn,"Тематический фон: не загружен")}else{setButton(artworkToggleBtn,"Тематический фон: включён")}
+	if prefs.DisableArtwork{setButton(artworkToggleBtn,"Фон: выключен")}else if artworkFrames[activeProfile.ID]!=nil{setButton(artworkToggleBtn,"Фон: включён")}else if artworkRequested[activeProfile.ID]{setButton(artworkToggleBtn,"Фон: загрузка")}else if artworkErrors[activeProfile.ID]!=""{setButton(artworkToggleBtn,"Фон: не загружен")}else{setButton(artworkToggleBtn,"Фон: включён")}
 }
 func toggleArtwork(){
 	old:=prefs.DisableArtwork

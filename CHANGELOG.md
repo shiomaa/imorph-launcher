@@ -8,6 +8,13 @@
 - Update hosting and production signing configuration not yet provisioned.
 - Full Windows self-update testing pending.
 
+## 0.13.8 — Artwork offline import
+
+- Increase the artwork transfer timeout from 12 to 45 seconds per request, independently of compatibility and update checks.
+- Add a native local JPG/PNG picker for each profile; validated images are copied into a persistent local override and rendered without network access.
+- Ignore stale artwork worker results after a user import. No AI images or new bundled game assets.
+- Keep the existing download cache and startup/on-demand checks.
+
 ## 0.13.7 — Update progress and display checks
 
 - Launcher download shows real byte-based progress, cancellation and a separate verification/handoff phase. The main window remains enabled, with conflicting commands blocked.
