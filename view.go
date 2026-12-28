@@ -1,6 +1,10 @@
 package main
 
-import ("path/filepath"; "strings"; "fmt")
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+)
 
 // Presentation is deliberately independent of Windows and network I/O.
 type View struct {
@@ -41,7 +45,7 @@ type gameRunView struct { Label, Title string; Ready bool }
 func classifyGamePaths(paths []string, selected string, verified bool) gameRunView {
 	if !verified { return gameRunView{"Не удалось определить","Не удалось определить клиент",false} }
 	if len(paths)==0 { return gameRunView{"Не запущен","Ожидание запуска игры",false} }
-	if len(paths)>1 { return gameRunView{fmt.Sprintf("%d клиента",len(paths)),"Запущено несколько клиентов",false} }
+	if len(paths)>1 { return gameRunView{fmt.Sprintf("Запущено: %d",len(paths)),"Запущено несколько клиентов",false} }
 	if selected=="" || !strings.EqualFold(filepath.Clean(paths[0]),filepath.Clean(selected)) { return gameRunView{"Другой клиент","Выбранный клиент не запущен",false} }
 	return gameRunView{"Запущен","Готов к запуску",true}
 }

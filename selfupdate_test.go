@@ -76,7 +76,7 @@ func TestLauncherUpdateTransfer(t *testing.T) {
 		w.Write(data)
 	}))
 	defer server.Close()
-	r = launcherRelease{"0.13", "windows-amd64", server.URL + "/setup", fmt.Sprintf("%x", sha256.Sum256(data)), int64(len(data)), now.Add(time.Hour).UTC().Format(time.RFC3339), "Test"}
+	r = launcherRelease{"0.14", "windows-amd64", server.URL + "/setup", fmt.Sprintf("%x", sha256.Sum256(data)), int64(len(data)), now.Add(time.Hour).UTC().Format(time.RFC3339), "Test"}
 	cfg := updateConfig{server.URL + "/manifest", base64.StdEncoding.EncodeToString(pub)}
 	got, e := fetchLauncherRelease(context.Background(), server.Client(), cfg, now)
 	if e != nil || got != r {

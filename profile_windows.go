@@ -267,6 +267,13 @@ func refreshGameIndicator() {
 		enabled := uintptr(0)
 		if state.Ready { enabled=1 }
 		enable.Call(launchBtn,enabled)
-		if state.Ready { textSet(statusLabel,"Готов к запуску") } else { textSet(statusLabel,state.Title) }
+		if state.Ready {
+			statusColor = rgb(99,220,163)
+			textSet(statusLabel,"Готов к запуску")
+		} else {
+			statusColor = rgb(245,194,104)
+			textSet(statusLabel,state.Title)
+		}
+		invalidate(statusLabel)
 	}
 }

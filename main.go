@@ -1530,7 +1530,16 @@ func wnd(h, m, w, l uintptr) uintptr {
 			if selectedChoice(d.Hwnd) || (d.Hwnd == homeBtn && !settingsOpen && !gamePickerOpen) || (d.Hwnd == settingsBtn && settingsOpen) {
 				fill = rgb(74, 52, 108)
 			}
-			if d.Hwnd == profileBtn { fill = rgb(65,49,89); edge = rgb(115,89,150) }
+			if d.Hwnd == profileBtn {
+				fill, edge = rgb(65,49,89), rgb(115,89,150)
+				switch activeProfile.ID {
+				case "forever": fill, edge = rgb(35,65,84), rgb(90,158,183)
+				case "mop": fill, edge = rgb(34,70,58), rgb(102,170,135)
+				case "anniversary": fill, edge = rgb(55,69,39), rgb(138,174,90)
+				case "era": fill, edge = rgb(82,56,35), rgb(181,138,84)
+				case "titan": fill, edge = rgb(43,58,86), rgb(112,145,204)
+				}
+			}
 			if d.Hwnd == launchBtn {
 				fill = rgb(100, 62, 174)
 				edge = rgb(156, 115, 230)
