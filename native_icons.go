@@ -283,7 +283,7 @@ var artworkPrefetchID string
 func loadArtwork(id string)(image.Image,string){
 	dir:=filepath.Join(base,"Artwork")
 	if id=="global"||strings.HasPrefix(id,"custom-"){
-		b,e:=os.ReadFile(filepath.Join(dir,customFileID(id)+".user"));if e!=nil{return nil,e.Error()};img:=decodeArtwork(b);if img==nil{return nil,"Файл изображения повреждён"};return img,""
+		file,e:=os.Open(filepath.Join(dir,customFileID(id)+".user"));if e!=nil{return nil,e.Error()};b,e:=io.ReadAll(io.LimitReader(file,maxArtBytes+1));file.Close();if e!=nil{return nil,e.Error()};img:=decodeArtwork(b);if img==nil{return nil,"Файл изображения повреждён"};return img,""
 	}
 	for _,ext:=range []string{".jpg",".png",".jpeg",".download.jpg",".download.png",".cache"}{
 		f,e:=os.Open(filepath.Join(dir,id+ext));if e!=nil{continue}
@@ -360,6 +360,7 @@ func finishArtwork(){
 		}
 		if result.frame==nil&&(result.id=="global"||strings.HasPrefix(result.id,"custom-"))&&!result.imported{customArtworkAvailable[result.id]=false;requestSelectedArtwork()}
 		if result.id==activeArtworkKey()&&result.frame!=nil{artworkFrames=map[string]*artworkFrame{result.id:result.frame}}
+		if result.imported{requestSelectedArtwork()}
 		if result.id==activeArtworkKey()||result.imported{
 			textSet(info,lastDetails+"\r\nФон: "+artworkStatus(activeProfile.ID))
 			artworkLabel()
@@ -477,9 +478,9 @@ func requestSelectedArtwork(){
 func applyArtworkMode(){
 	requestSelectedArtwork()
 	if !prefs.DisableArtwork{
-		requestArtwork(activeProfile.ID)
+		if !hasLocalArtwork(filepath.Join(base,"Artwork"),activeProfile.ID){requestArtwork(activeProfile.ID)}
 		prepareDefaultArtwork()
-		advanceArtworkPrefetch("")
+		if !artworkRequested[activeProfile.ID]{advanceArtworkPrefetch("")}
 	}
 	artworkLabel()
 	user.NewProc("RedrawWindow").Call(hwnd,0,0,0x185)
@@ -590,8 +591,9 @@ func prepareDefaultArtwork(){
 	if !artworkRequested[activeProfile.ID]{advanceArtworkPrefetch("")}
 }
 func advanceArtworkPrefetch(finished string){
-	if prefs.DisableArtwork{return}
-	if artworkPrefetchID!=""&&artworkPrefetchID!=finished{return}
+	if artworkPrefetchID!=""&&artworkPrefetchID==finished{artworkPrefetchID=""}
+	if prefs.DisableArtwork||artworkRequested[activeProfile.ID]{return}
+	if artworkPrefetchID!=""{return}
 	artworkPrefetchID=""
 	for len(artworkPrefetchPending)>0{
 		id:=artworkPrefetchPending[0]

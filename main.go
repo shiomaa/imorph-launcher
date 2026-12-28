@@ -1916,7 +1916,7 @@ func main() {
 }
 
 func canSelectWhileChecking(id uintptr)bool{
- switch id {case 7,28,21,22,23,27,11,14,30,31,32,33,34,35,8,10,29,36,37,38,24:return true}
+ switch id {case 7,28,21,22,23,27,11,14,30,31,32,33,34,35,8,10,29,36,37,38,39,24:return true}
  return false
 }
 

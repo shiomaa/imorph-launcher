@@ -61,6 +61,7 @@ func modalProc(h, m, w, l uintptr) uintptr {
 		gdi.NewProc("SetTextColor").Call(w, col)
 		gdi.NewProc("SetBkMode").Call(w, 1)
 		gdi.NewProc("SetBkColor").Call(w, rgb(24, 24, 36))
+		if m==0x133||m==0x134{for _,field:=range modalFieldHandles{if l==field{gdi.NewProc("SetBkMode").Call(w,2);gdi.NewProc("SetBkColor").Call(w,rgb(43,42,63));return linkEditBrush}}}
 		return backgroundBrush
 	case 0x2B:
 		if l == 0 {
@@ -177,6 +178,13 @@ func showNativeDialog(s string, flags uintptr, choices []modalChoice, fields []m
 	if len(fields)>0{title,positive,negative="Привязка Discord","Сохранить","Отмена";confirm=true}
 	scale := max(100, min(175, uiScale))
 	px := func(n int) int { return n * scale / 100 }
+	monitor, _, _ := user.NewProc("MonitorFromWindow").Call(hwnd, 2)
+	mi := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
+	if v, _, _ := user.NewProc("GetMonitorInfoW").Call(monitor, uintptr(unsafe.Pointer(&mi))); v == 0 {
+		return 0, false
+	}
+	workW, workH := int(mi.Work.Right-mi.Work.Left), int(mi.Work.Bottom-mi.Work.Top)
+	if len(choices)>0||len(fields)>0{scale=min(scale,max(55,(workH-60)*100/(240+76*len(choices)+65*len(fields))))}
 	modalFont, modalHeadingFont, modalButtonFont = makeModalFont(px(16), 400), makeModalFont(px(23), 700), makeModalFont(px(16), 600)
 	defer func() {
 		for _, f := range []uintptr{modalFont, modalHeadingFont, modalButtonFont} {
@@ -188,13 +196,6 @@ func showNativeDialog(s string, flags uintptr, choices []modalChoice, fields []m
 	if modalFont == 0 || modalHeadingFont == 0 || modalButtonFont == 0 {
 		return 0, false
 	}
-	monitor, _, _ := user.NewProc("MonitorFromWindow").Call(hwnd, 2)
-	mi := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
-	if v, _, _ := user.NewProc("GetMonitorInfoW").Call(monitor, uintptr(unsafe.Pointer(&mi))); v == 0 {
-		return 0, false
-	}
-	workW, workH := int(mi.Work.Right-mi.Work.Left), int(mi.Work.Bottom-mi.Work.Top)
-	if len(choices)>0||len(fields)>0{scale=min(scale,max(55,(workH-60)*100/(240+76*len(choices)+65*len(fields))))}
 	width := min(px(560), workW-40)
 	margin := px(24)
 	if width < 200 {

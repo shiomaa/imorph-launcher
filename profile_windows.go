@@ -310,7 +310,7 @@ func artworkLabel(){
 func toggleArtwork(){showArtworkMenu()}
 func keepOpenPreference()bool{if prefs.KeepOpen!=nil{return *prefs.KeepOpen};return load().KeepOpen}
 func resetLauncherPrefs(){
-	if refreshing||downloading||launcherBusy||len(artworkImporting)>0{return}
+	if refreshing||downloading||launcherBusy||len(artworkImporting)>0{message("Сброс доступен после завершения текущей операции.",0x40);return}
 	if message("Восстановить настройки по умолчанию?\r\n\r\nБудут возвращены Retail / Base, закрытие после запуска, тематические фоны и сервер Discord. Файлы iMorph, аддоны, пути к играм, история и сохранённые изображения останутся на месте.",0x24)!=6{return}
 	old:=prefs
 	keep:=false
