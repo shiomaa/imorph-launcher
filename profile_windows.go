@@ -134,7 +134,7 @@ func updateProfileUI() {
 		ed string
 	}{{editionBaseBtn, "Base"}, {editionNetBtn, "Net"}, {editionMenuBtn, "Menu"}} {
 		if x.h != 0 {
-			label := map[string]string{"Base":"Base — стандартный","Net":"Net — сетевой вариант","Menu":"Menu — версия с меню"}[x.ed]
+			label := x.ed
 			if x.ed == activeEdition {
 				label = "✓ " + label
 			}
@@ -142,7 +142,7 @@ func updateProfileUI() {
 		}
 	}
 	if hwnd != 0 {
-		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.13.10")
+		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.13.11")
 		user.NewProc("InvalidateRect").Call(hwnd,0,1)
 	}
 }
@@ -305,6 +305,6 @@ func toggleArtwork(){
 	prefs.DisableArtwork=!old
 	if e:=persistPrefs();e!=nil{prefs.DisableArtwork=old;message(e.Error(),0x30);return}
 	artworkLabel()
-	if !prefs.DisableArtwork{delete(artworkLastTry,activeProfile.ID);requestArtwork(activeProfile.ID);artworkLabel()}
+	if !prefs.DisableArtwork{delete(artworkLastTry,activeProfile.ID);requestArtwork(activeProfile.ID);prepareDefaultArtwork();artworkLabel()}
 	user.NewProc("RedrawWindow").Call(hwnd,0,0,0x85)
 }

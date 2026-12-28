@@ -256,9 +256,9 @@ func drawGameChoice(d *drawItem, p gameProfile,label string,fg,bg uintptr){
 
 
 var artworkSources=map[string][]string{
-	"retail":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/GDN9FYR7YK4X1755799666389.png","https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/AZNVF42KU9BY1756855683235.png","https://bnetcmsus-a.akamaihd.net/cms/blog_thumbnail/33/333FZSZTWBKX1755721739173.png","https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/DPOF74PRSLRG1756855683626.png"},
+	"retail":{"https://bnetcmsus-a.akamaihd.net/cms/blog_thumbnail/33/333FZSZTWBKX1755721739173.png","https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/GDN9FYR7YK4X1755799666389.png","https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/AZNVF42KU9BY1756855683235.png"},
 	"forever":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/t2/T2J3BJNES7241793235431765.png","https://bnetcmsus-a.akamaihd.net/cms/blog_thumbnail/vi/VI9AY6LNA97H1790051485653.png"},
-	"mop":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/I5D8YQYY2NKM1753133661363.png"},
+	"mop":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/CF24DOGD5P711753133721408.png","https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/I5D8YQYY2NKM1753133661363.png"},
 	"anniversary":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/3f/3F7V2QWSSRCK1770317485433.png"},
 	"era":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/3NZ4LNMV3QK61565217358499.jpg"},
 	"titan":{"https://nie.res.netease.com/r/pic/20260724/6d3d6c4a-a206-4c98-804f-45b5d9323eb2.png"},
@@ -272,6 +272,9 @@ var artworkFrames=map[string]*artworkFrame{}
 var artworkErrors=map[string]string{}
 var artworkGeneration=map[string]uint64{}
 var artworkImporting=map[string]bool{}
+var artworkPrefetchStarted bool
+var artworkPrefetchPending []string
+var artworkPrefetchID string
 
 func loadArtwork(id string)(image.Image,string){
 	dir:=filepath.Join(base,"Artwork")
@@ -290,7 +293,11 @@ func loadArtwork(id string)(image.Image,string){
 		req.Header.Set("Accept","image/png,image/jpeg")
 		if strings.Contains(url,"akamaihd.net"){req.Header.Set("Referer","https://news.blizzard.com/")}
 		req.Header.Set("User-Agent","Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-		b,e:=readArtworkHTTP(&c,req,15*time.Second)
+		b,e:=readArtworkHTTP(&c,req,10*time.Second)
+		if e!=nil {
+			// Use Windows internet settings (including the configured proxy) instead of repeating the same Go transport.
+			b,e=readArtworkWindows(url)
+		}
 		if e!=nil{problems=append(problems,"Загрузка изображения: "+e.Error());continue}
 		img:=decodeArtwork(b);if img==nil{problems=append(problems,"Формат или размер изображения не поддерживается");continue}
 		if e:=saveDownloadedArtwork(dir,id,b);e!=nil{return img,"Фон загружен, но не сохранён: "+e.Error()}
@@ -327,17 +334,18 @@ func requestArtwork(id string){
 func finishArtwork(){
 	select{
 	case result:=<-artworkResults:
-		if result.generation!=artworkGeneration[result.id]{return}
+		if result.generation!=artworkGeneration[result.id]{advanceArtworkPrefetch(result.id);return}
 		delete(artworkRequested,result.id)
 		delete(artworkImporting,result.id)
 		artworkErrors[result.id]=result.err
-		if result.frame!=nil{artworkFrames[result.id]=result.frame}
+		if result.frame!=nil&&result.id==activeProfile.ID{artworkFrames=map[string]*artworkFrame{result.id:result.frame}}
 		if result.id==activeProfile.ID{
 			textSet(info,lastDetails+"\r\nФон: "+artworkStatus(result.id))
 			artworkLabel()
 			user.NewProc("RedrawWindow").Call(hwnd,0,0,0x185)
 		}
 		if result.imported&&result.err!=""{message("Не удалось сохранить фон.\r\n"+result.err,0x30)}
+		advanceArtworkPrefetch(result.id)
 	default:
 	}
 }
@@ -434,3 +442,36 @@ func chooseArtwork(){
 	}()
 }
 
+
+func drawEditionCard(d *drawItem,ed editionInfo,fg uintptr){
+	u:=func(v int)int{return max(1,v*uiScale/100)}
+	left,top,right:=int(d.Rect.Left),int(d.Rect.Top),int(d.Rect.Right)
+	x:=left+u(14);w:=max(1,right-x-u(14))
+	title:=ed.Name
+	if activeEdition==ed.Name{title+="  ✓"}
+	drawSurfaceText(d.DC,title,uiRect{x,top+u(6),w,u(23)},primaryFont,fg,0x8824)
+	drawSurfaceText(d.DC,ed.Description,uiRect{x,top+u(30),w,u(21)},uiFont,fg,0x8824)
+	drawSurfaceText(d.DC,ed.Usage,uiRect{x,top+u(52),w,u(21)},uiFont,rgb(166,169,193),0x8824)
+}
+
+// First-run preparation of missing official backgrounds: one queued profile
+// at a time, no periodic retries, no resident service, no game process writes.
+func prepareDefaultArtwork(){
+	if prefs.DisableArtwork||artworkPrefetchStarted{return}
+	artworkPrefetchStarted=true
+	for _,p:=range gameProfiles{if p.ID!=activeProfile.ID{artworkPrefetchPending=append(artworkPrefetchPending,p.ID)}}
+	if !artworkRequested[activeProfile.ID]{advanceArtworkPrefetch("")}
+}
+func advanceArtworkPrefetch(finished string){
+	if prefs.DisableArtwork{return}
+	if artworkPrefetchID!=""&&artworkPrefetchID!=finished{return}
+	artworkPrefetchID=""
+	for len(artworkPrefetchPending)>0{
+		id:=artworkPrefetchPending[0]
+		artworkPrefetchPending=artworkPrefetchPending[1:]
+		if artworkRequested[id]||artworkFrames[id]!=nil{continue}
+		if hasLocalArtwork(filepath.Join(base,"Artwork"),id){continue}
+		requestArtwork(id)
+		if artworkRequested[id]{artworkPrefetchID=id;return}
+	}
+}

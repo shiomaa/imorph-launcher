@@ -75,3 +75,10 @@ func profilePaths(base string, p gameProfile, edition string) (install, state, a
 	}
 	return filepath.Join(dir, "iMorph"), filepath.Join(dir, "iMorphLauncher.json"), filepath.Join(dir, "iMorphUpdate.log")
 }
+
+type editionInfo struct { Name, Description, Usage string }
+var editionInfos=[]editionInfo{
+	{"Base","Стандартная версия: команды и макросы для морфов.","Для обычного изменения внешности своего персонажа."},
+	{"Net","Сетевой вариант iMorph с обменом морфами.","Для совместного использования Net; функции зависят от сборки."},
+	{"Menu","Вариант с графическим меню морфов.","Для выбора внешности через интерфейс вместо ввода команд."},
+}

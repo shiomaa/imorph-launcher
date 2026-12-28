@@ -1716,6 +1716,8 @@ func wnd(h, m, w, l uintptr) uintptr {
 				drawProfileSelector(d,activeProfile,label,fg,fill)
 			} else if d.Hwnd==editionSelectBtn {
 				drawEditionSelector(d,label,fg,fill)
+			} else if d.CtlID>=21&&d.CtlID<=23 {
+				drawEditionCard(d,editionInfos[int(d.CtlID)-21],fg)
 			} else if d.CtlID >=30 && d.CtlID<=35 {
 				drawGameChoice(d,gameProfiles[int(d.CtlID)-30],label,fg,fill)
 			} else { drawButtonContent(d,label,fg,fill) }
@@ -1765,7 +1767,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.10")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.11")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))
@@ -1842,9 +1844,9 @@ func main() {
 		gameChoiceButtons[i]=child("BUTTON",p.Label,30,202+i*46,584,40,30+i,0x1000B)
 		gamePickerControls=append(gamePickerControls,gameChoiceButtons[i])
 	}
-	editionBaseBtn=child("BUTTON","Base — стандартный",30,202,584,40,21,0x1000B)
-	editionNetBtn=child("BUTTON","Net — сетевой вариант",30,248,584,40,22,0x1000B)
-	editionMenuBtn=child("BUTTON","Menu — версия с меню",30,294,584,40,23,0x1000B)
+	editionBaseBtn=child("BUTTON","Base",30,202,584,82,21,0x1000B)
+	editionNetBtn=child("BUTTON","Net",30,294,584,82,22,0x1000B)
+	editionMenuBtn=child("BUTTON","Menu",30,386,584,82,23,0x1000B)
 	editionPickerControls=[]uintptr{editionBaseBtn,editionNetBtn,editionMenuBtn}
 	for _,h:=range append(append([]uintptr{},gamePickerControls...),editionPickerControls...){showControl(h,false)}
 	updateProfileUI()
@@ -1880,6 +1882,7 @@ func main() {
 	refreshMode(true) // a fresh compatibility request at every application start
 	user.NewProc("SetTimer").Call(hwnd,42,3000,0)
 	startPassiveUpdate() // one automatic launcher-release request per session
+	prepareDefaultArtwork()
 	var m msg
 	for {
 		v, _, _ := user.NewProc("GetMessageW").Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)

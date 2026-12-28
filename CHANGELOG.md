@@ -8,6 +8,14 @@
 - Update hosting and production signing configuration not yet provisioned.
 - Full Windows self-update testing pending.
 
+## 0.13.11 — Artwork preparation and edition descriptions
+
+- Three edition cards with concise descriptions and use cases.
+- Prepare all missing official artwork profiles once per launch, active profile first; cache verified images locally. Use Windows Internet settings as an alternative transport when Go HTTP fails.
+- Use a verified smaller official Midnight editorial image and a verified MoP wallpaper URL; installer creates the Artwork directory.
+- Retain only the active decoded artwork frame, not all six frames. No periodic download service.
+- Publisher images are not embedded into the publicly distributed installer without redistribution permission; first-time offline availability still requires a local image.
+
 ## 0.13.10 — Navigation polish and updater recovery
 
 - Short native page entrance transitions on Home, Settings, game, variant and expanded panels, respecting Windows animation settings. No continuous animation timer.

@@ -271,7 +271,7 @@ func paintLauncherSurface(dc uintptr) {
 	if settingsOpen {for _,section:=range settingsSections{fillSurface(dc,l.place(section.Card),cardBrush,18*l.scale/100)}}
 	if gamePickerOpen{
 		height:=294
-		if editionPickerOpen{height=150}
+		if editionPickerOpen{height=282}
 		fillSurface(dc,l.place(uiRect{20,196,604,height}),cardBrush,18*l.scale/100)
 	} else if !settingsOpen {
 		fillSurface(dc,l.place(uiRect{20,198,604,322}),cardBrush,24*l.scale/100)

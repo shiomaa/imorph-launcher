@@ -33,3 +33,14 @@ func TestArtworkStalledDownload(t *testing.T){
 	req,_:=http.NewRequest("GET",server.URL,nil)
 	if _,e:=readArtworkHTTP(server.Client(),req,50*time.Millisecond);e==nil{t.Fatal("stall accepted")}
 }
+
+func TestArtworkCacheRecognizesRealImage(t *testing.T){
+	dir:=t.TempDir()
+	if hasLocalArtwork(dir,"retail"){t.Fatal("missing cache accepted")}
+	if e:=os.WriteFile(filepath.Join(dir,"retail.png"),[]byte("HTML"),0600);e!=nil{t.Fatal(e)}
+	if hasLocalArtwork(dir,"retail"){t.Fatal("invalid cache accepted")}
+	var b bytes.Buffer
+	if e:=png.Encode(&b,image.NewRGBA(image.Rect(0,0,64,32)));e!=nil{t.Fatal(e)}
+	if e:=saveDownloadedArtwork(dir,"retail",b.Bytes());e!=nil{t.Fatal(e)}
+	if !hasLocalArtwork(dir,"retail")||hasLocalArtwork(dir,"forever"){t.Fatal("cache profile mismatch")}
+}

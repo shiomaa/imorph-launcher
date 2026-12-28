@@ -64,3 +64,12 @@ func saveDownloadedArtwork(dir,id string,b []byte)error{
 	if e!=nil{return e}
 	return os.Rename(name,filepath.Join(dir,id+".download"+ext))
 }
+
+func hasLocalArtwork(dir,id string)bool{
+	for _,ext:=range []string{".user",".jpg",".png",".jpeg",".download.jpg",".download.png",".cache"}{
+		f,e:=os.Open(filepath.Join(dir,id+ext));if e!=nil{continue}
+		b,e:=io.ReadAll(io.LimitReader(f,maxArtBytes+1));f.Close()
+		if e==nil&&decodeArtwork(b)!=nil{return true}
+	}
+	return false
+}
