@@ -50,3 +50,26 @@ func TestRecoveryOffersBothSources(t *testing.T) {
 		}
 	}
 }
+
+func TestNeutralStatusTitles(t *testing.T) {
+	tests := []struct {
+		name, game, reg, morph string
+		valid, allowed, siteOK, has, archive bool
+		want string
+	}{
+		{"missing game", "", "", "", false, false, false, false, false, "Игра не найдена"},
+		{"missing morph", "71586", "", "", false, false, true, true, false, "iMorph не установлен"},
+		{"repair", "71586", "71586", "1.5.388", false, false, true, true, false, "Требуется восстановление"},
+		{"waiting", "71586", "71423", "1.5.388", true, false, true, false, false, "Ожидается обновление"},
+		{"offline", "71586", "71423", "1.5.388", true, false, false, false, false, "Не удалось проверить версию"},
+		{"ready", "71586", "71586", "1.5.388", true, true, true, true, false, "Готов к запуску"},
+	}
+	for _, x := range tests {
+		t.Run(x.name, func(t *testing.T) {
+			v := viewFor(x.game, x.reg, x.morph, x.valid, x.allowed, x.siteOK, x.has, x.archive)
+			if v.Title != x.want {
+				t.Fatalf("got %q, want %q", v.Title, x.want)
+			}
+		})
+	}
+}

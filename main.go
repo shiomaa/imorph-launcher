@@ -681,12 +681,12 @@ func refresh() {
 	canLaunch := allowedWithHashes(s, g, r, validFiles)
 	v := viewFor(g, s.Game, s.Morph, validFiles, canLaunch, e == nil, hasGame(r, g), foundPath != "")
 	if len(s.Files) == 0 && s.Morph != "" && s.Game == g && releaseAllowed(r, g, s.Morph, s.Source) {
-		v = View{"Нужна проверка файлов", "Выбери исходный ZIP. Совпадающие файлы не будут заменены.", "Проверить файлы", "register", "update", false, false, true}
+		v = View{"Нужна проверка файлов", "Для проверки необходим исходный ZIP. Совпадающие файлы не будут заменены.", "Проверить файлы", "register", "update", false, false, true}
 	}
 	if v.Action == "launch" && addonErr != nil {
-		v = View{"Проверь папку аддона", "Не удалось проверить папку аддона. Подробности — внизу окна.", "Подробнее", "details", "error", false, false, false}
+		v = View{"Не удалось проверить аддон", "Не удалось проверить папку аддона. Подробности — внизу окна.", "Подробнее", "details", "error", false, false, false}
 	} else if v.Action == "launch" && addonMissing {
-		v = View{"Нужно обновить аддон", "Файлы iMorph проверены. Обновим или установим аддон в папку игры.", "Обновить аддон", "addon", "update", false, false, false}
+		v = View{"Требуется обновление аддона", "Файлы iMorph проверены. Аддон требует установки или обновления.", "Обновить аддон", "addon", "update", false, false, false}
 	}
 	downloadLink, downloadGame, downloadMorph = "", "", ""
 	if v.Action == "site" && e == nil && len(r) > 0 {
@@ -698,7 +698,7 @@ func refresh() {
 			if v.Tone == "error" {
 				v.Button = "Скачать и восстановить"
 			}
-			v.Body = "Скачаем совместимый архив с сайта и проверим его перед установкой."
+			v.Body = "Совместимый архив будет проверен перед установкой."
 		}
 	}
 	currentAction = v.Action
