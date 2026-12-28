@@ -64,7 +64,7 @@ func buttonIcon(h uintptr) string {
 		return "chevron"
 	case 27:
 		return "home"
-	case 12:
+	case 12,36:
 		return "window"
 	case 14:
 		return "info"
@@ -201,41 +201,6 @@ func drawSurfaceText(dc uintptr, label string, r uiRect, font,color uintptr, fla
 	runtime.KeepAlive(p)
 }
 
-func drawGameBanner(d *drawItem, fg,bg,edge uintptr) {
-	scale := max(1,uiScale)
-	u := func(v int) int { return v*scale/100 }
-	left,top := int(d.Rect.Left),int(d.Rect.Top)
-	width,height := int(d.Rect.Right-d.Rect.Left),int(d.Rect.Bottom-d.Rect.Top)
-	if width < u(200) || height < u(90) {
-		drawButtonContent(d,buttonLabels[d.Hwnd],fg,bg)
-		return
-	}
-	if pixels:=bannerArtwork(activeProfile.ID,width,height,scale,bg);len(pixels)>0 {
-		blitPixels(d.DC,d.Rect.Left,d.Rect.Top,int32(width),int32(height),pixels)
-	}
-	cx,cy:=left+width-u(68),top+height/2
-	drawGameIcon(d.DC,activeProfile,cx-u(26),cy-u(26),u(52),fg,bg)
-	title := activeProfile.Short
-	switch activeProfile.ID {
-	case "retail": title="MIDNIGHT"
-	case "forever": title="FOREVER"
-	case "mop": title="PANDARIA"
-	case "anniversary": title="BURNING CRUSADE"
-	case "era": title="CLASSIC ERA"
-	case "titan": title="TITAN REFORGED"
-	}
-	w := width-u(148)
-	drawSurfaceText(d.DC,"WORLD OF WARCRAFT",uiRect{left+u(20),top+u(9),w,u(23)},uiFont,rgb(223,198,150),0x8824)
-	drawSurfaceText(d.DC,title,uiRect{left+u(20),top+u(34),w,u(41)},statusFont,fg,0x8824)
-	// Explicit visible affordance, independent of decorative artwork.
-	pill:=uiRect{left+u(20),top+u(82),min(w,u(220)),u(30)}
-	pb:=brush(rgb(24,24,36))
-	fillSurface(d.DC,pill,pb,u(12))
-	gdi.NewProc("DeleteObject").Call(pb)
-	drawSurfaceText(d.DC,activeEdition+" · Игра и вариант",uiRect{pill.X+u(9),pill.Y,pill.W-u(34),pill.H},buttonFont,fg,0x8824)
-	drawNativeIcon(d.DC,"chevron",int32(pill.X+pill.W-u(25)),int32(pill.Y+u(6)),int32(u(18)),fg,rgb(24,24,36))
-}
-
 // Extract the actual icon resources from the user's installed WoW executable.
 // No third-party game artwork is bundled or fetched. Cached handles are owned
 // by this process and are released when the UI closes.
@@ -285,80 +250,111 @@ func drawGameChoice(d *drawItem, p gameProfile,label string,fg,bg uintptr){
 	drawSurfaceText(d.DC,label,uiRect{left,int(d.Rect.Top),int(d.Rect.Right)-left-8*scale/100,int(d.Rect.Bottom-d.Rect.Top)},buttonFont,fg,0x8824)
 }
 
-const midnightWallpaper="https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/GDN9FYR7YK4X1755799666389.png"
-const maxArtBytes=12<<20
-type artworkResult struct {id string; img image.Image}
+
+var artworkSources=map[string][]string{
+	"retail":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/DPOF74PRSLRG1756855683626.png","https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/GDN9FYR7YK4X1755799666389.png"},
+	"forever":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/t2/T2J3BJNES7241793235431765.png"},
+	"mop":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/I5D8YQYY2NKM1753133661363.png"},
+	"anniversary":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/3f/3F7V2QWSSRCK1770317485433.png"},
+	"era":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/3NZ4LNMV3QK61565217358499.jpg"},
+	"titan":{"https://nie.res.netease.com/r/pic/20260724/6d3d6c4a-a206-4c98-804f-45b5d9323eb2.png"},
+}
+const maxArtBytes=24<<20
+type artworkFrame struct {w,h int; pixels []uint32}
+type artworkResult struct{id string; frame *artworkFrame}
 var artworkResults=make(chan artworkResult,8)
 var artworkRequested=map[string]bool{}
-var artworkImages=map[string]image.Image{}
-type artCacheEntry struct {w,h,scale int; pixels []uint32}
-var artCache=map[string]artCacheEntry{}
+var artworkLastTry=map[string]time.Time{}
+var artworkFrames=map[string]*artworkFrame{}
 
-func decodeArtwork(b []byte) image.Image {
+func decodeArtwork(b []byte)image.Image{
 	if len(b)==0||len(b)>maxArtBytes{return nil}
 	cfg,_,e:=image.DecodeConfig(bytes.NewReader(b))
-	if e!=nil||cfg.Width<1||cfg.Height<1||int64(cfg.Width)*int64(cfg.Height)>12000000{return nil}
+	if e!=nil||cfg.Width<1||cfg.Height<1||int64(cfg.Width)*int64(cfg.Height)>16000000{return nil}
 	img,_,e:=image.Decode(bytes.NewReader(b))
 	if e!=nil{return nil}
 	return img
 }
-func loadArtwork(id string) image.Image {
+func loadArtwork(id string)image.Image{
 	dir:=filepath.Join(base,"Artwork")
-	for _,ext:=range []string{".jpg",".png",".jpeg"}{
-		path:=filepath.Join(dir,id+ext)
-		f,e:=os.Open(path)
-		if e!=nil{continue}
+	for _,ext:=range []string{".jpg",".png",".jpeg",".cache"}{
+		f,e:=os.Open(filepath.Join(dir,id+ext));if e!=nil{continue}
 		b,e:=io.ReadAll(io.LimitReader(f,maxArtBytes+1));f.Close()
 		if e==nil{if img:=decodeArtwork(b);img!=nil{return img}}
 	}
-	if id!="retail"{return nil}
-	c:=http.Client{Timeout:12*time.Second,CheckRedirect:func(req *http.Request,via []*http.Request)error{return http.ErrUseLastResponse}}
-	res,e:=c.Get(midnightWallpaper)
-	if e!=nil{return nil}
-	defer res.Body.Close()
-	if res.StatusCode!=200{return nil}
-	b,e:=io.ReadAll(io.LimitReader(res.Body,maxArtBytes+1))
-	if e!=nil{return nil}
-	img:=decodeArtwork(b)
-	if img!=nil&&os.MkdirAll(dir,0755)==nil{
-		// Keep local artwork local. Never replace a user-supplied image.
-		if f,e:=os.OpenFile(filepath.Join(dir,id+".png"),os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600);e==nil{_,_=f.Write(b);_=f.Close()}
+	c:=http.Client{Timeout:12*time.Second,CheckRedirect:func(req *http.Request,via []*http.Request)error{
+		if len(via)>3||req.URL.Scheme!="https"||(req.URL.Hostname()!="bnetcmsus-a.akamaihd.net"&&req.URL.Hostname()!="nie.res.netease.com"){return http.ErrUseLastResponse}
+		return nil
+	}}
+	for _,url:=range artworkSources[id]{
+		res,e:=c.Get(url);if e!=nil{continue}
+		b,e:=io.ReadAll(io.LimitReader(res.Body,maxArtBytes+1));res.Body.Close()
+		if e!=nil||res.StatusCode!=200{continue}
+		img:=decodeArtwork(b);if img==nil{continue}
+		if os.MkdirAll(dir,0755)==nil{
+			// Cache downloads separately from user overrides.
+			if f,e:=os.CreateTemp(dir,"artwork-*.tmp");e==nil{
+				name:=f.Name()
+				_,e=f.Write(b);ce:=f.Close()
+				if e==nil&&ce==nil{_=os.Rename(name,filepath.Join(dir,id+".cache"))}
+				_=os.Remove(name)
+			}
+		}
+		return img
 	}
-	return img
+	return nil
+}
+func makeArtworkFrame(img image.Image)*artworkFrame{
+	if img==nil{return nil}
+	b:=img.Bounds();sw,sh:=b.Dx(),b.Dy()
+	w,h:=sw,sh
+	if w>1920{h=max(1,h*1920/w);w=1920}
+	if h>1440{w=max(1,w*1440/h);h=1440}
+	px:=make([]uint32,w*h)
+	for y:=0;y<h;y++{for x:=0;x<w;x++{
+		r,g,b0,_:=img.At(b.Min.X+x*sw/w,b.Min.Y+y*sh/h).RGBA()
+		c:=uint32(r>>8)<<16|uint32(g>>8)<<8|uint32(b0>>8)
+		xp,yp:=float64(x)/float64(max(1,w-1)),float64(y)/float64(max(1,h-1))
+		shade:=0.30+0.38*(1-xp)+0.30*yp
+		px[y*w+x]=mixPixel(c,0x15151f,shade)
+	}}
+	return &artworkFrame{w,h,px}
 }
 func requestArtwork(id string){
-	if artworkRequested[id]{return}
+	if prefs.DisableArtwork||artworkFrames[id]!=nil||artworkRequested[id]||time.Since(artworkLastTry[id])<30*time.Second{return}
 	artworkRequested[id]=true
+	artworkLastTry[id]=time.Now()
 	window:=hwnd
-	go func(){artworkResults<-artworkResult{id,loadArtwork(id)};user.NewProc("PostMessageW").Call(window,0x8013,0,0)}()
+	go func(){artworkResults<-artworkResult{id,makeArtworkFrame(loadArtwork(id))};user.NewProc("PostMessageW").Call(window,0x8013,0,0)}()
 }
 func finishArtwork(){
 	select{
 	case result:=<-artworkResults:
-		if result.img!=nil{artworkImages[result.id]=result.img;delete(artCache,result.id);invalidate(profileBtn)}
+		delete(artworkRequested,result.id)
+		if result.frame!=nil{
+			artworkFrames[result.id]=result.frame
+			if result.id==activeProfile.ID{user.NewProc("RedrawWindow").Call(hwnd,0,0,0x85)}
+		}
 	default:
 	}
 }
-func bannerArtwork(id string,w,h,scale int,bg uintptr) []uint32{
-	img:=artworkImages[id]
-	if img==nil||w<=0||h<=0||int64(w)*int64(h)>5000000{return nil}
-	if c:=artCache[id];c.w==w&&c.h==h&&c.scale==scale{return c.pixels}
-	b:=img.Bounds()
-	// Center-crop to fill banner and use a strong left-to-right dark overlay.
-	sw,sh:=b.Dx(),b.Dy()
-	cw,ch:=sw,sh
-	if int64(sw)*int64(h)>int64(sh)*int64(w){cw=sh*w/h}else{ch=sw*h/w}
-	cw,ch=max(1,cw),max(1,ch)
-	sx,sy:=b.Min.X+(sw-cw)/2,b.Min.Y+(sh-ch)/2
-	mask:=roundedPixels(w,h,float64(10*scale)/100,0,0xffffff,0,false)
-	px:=make([]uint32,w*h)
-	for y:=0;y<h;y++{for x:=0;x<w;x++{
-		r,g,b,_:=img.At(sx+x*cw/w,sy+y*ch/h).RGBA()
-		color:=uint32(r>>8)<<16|uint32(g>>8)<<8|uint32(b>>8)
-		shade:=0.83-0.46*float64(x)/float64(max(1,w-1))
-		color=mixPixel(color,0x10101a,shade)
-		px[y*w+x]=mixPixel(dibColor(rgb(24,24,36)),color,float64(mask[y*w+x]&255)/255)
-	}}
-	artCache[id]=artCacheEntry{w,h,scale,px}
-	return px
+func expansionTitle(id string)string{
+	switch id{case "retail":return "Midnight";case "forever":return "Forever";case "mop":return "Mists of Pandaria";case "anniversary":return "Burning Crusade";case "era":return "Classic Era";case "titan":return "Titan Reforged"}
+	return "World of Warcraft"
+}
+
+// The decoded, darkened bitmap is prepared once in the worker. GDI scales it
+// to cover the client area on repaint, with no full-window per-pixel allocation.
+func paintExpansionBackground(dc uintptr,w,h int){
+	if prefs.DisableArtwork||w<=0||h<=0{return}
+	f:=artworkFrames[activeProfile.ID]
+	if f==nil||len(f.pixels)==0{return}
+	dw,dh:=w,h
+	if int64(f.w)*int64(h)>int64(f.h)*int64(w){dw=max(w,(f.w*h+f.h-1)/f.h)}else{dh=max(h,(f.h*w+f.w-1)/f.w)}
+	bi:=bitmapHeader{Size:40,Width:int32(f.w),Height:-int32(f.h),Planes:1,Bits:32}
+	gdi.NewProc("SetStretchBltMode").Call(dc,4)
+	gdi.NewProc("SetBrushOrgEx").Call(dc,0,0,0)
+	gdi.NewProc("StretchDIBits").Call(dc,uintptr((w-dw)/2),uintptr((h-dh)/2),uintptr(dw),uintptr(dh),0,0,uintptr(f.w),uintptr(f.h),uintptr(unsafe.Pointer(&f.pixels[0])),uintptr(unsafe.Pointer(&bi)),0,0x00CC0020)
+	runtime.KeepAlive(f)
+	runtime.KeepAlive(bi)
 }

@@ -528,6 +528,7 @@ var detailsBtn, siteBtn, checkSettingsBtn uintptr
 var homeBtn, alternateBtn, reinstallBtn, gameStatusLabel, morphStatusLabel uintptr
 var editionSelectBtn, gameSelectCaption, editionSelectCaption, siteCaption, siteStatusLabel uintptr
 var editionPickerControls []uintptr
+var artworkToggleBtn uintptr
 var editionPickerOpen bool
 var siteValueColor uintptr
 var alternativesOpen bool
@@ -1056,7 +1057,7 @@ func startDownload(link, g, m string) {
 	downloadCancelled = false
 	downloadPercent = 0
 	statusColor = rgb(147, 181, 255)
-	for _, b := range []uintptr{settingsBtn, homeBtn, alternateBtn, reinstallBtn, detailsBtn, siteBtn, discordBtn, foundBtn, pasteBtn, profileBtn} {
+	for _, b := range []uintptr{settingsBtn, homeBtn, alternateBtn, reinstallBtn, detailsBtn, siteBtn, discordBtn, foundBtn, pasteBtn, profileBtn,editionSelectBtn} {
 		enable.Call(b, 0)
 	}
 	for _, b := range settingsControls {
@@ -1396,7 +1397,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 		}
 		return 0
 	case 0x113: // WM_TIMER: read-only local game status while visible.
-		if w == 43 && !downloading && !launcherBusy { startPassiveUpdate() }
+		if w == 43 && !downloading && !launcherBusy { startPassiveUpdate();requestArtwork(activeProfile.ID) }
 		if w == 42 && !downloading && !launcherBusy && modalWindow == 0 && !settingsOpen && !gamePickerOpen {
 			if minimized, _, _ := user.NewProc("IsIconic").Call(hwnd); minimized == 0 { refreshGameIndicator() }
 		}
@@ -1440,7 +1441,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 		downloading = false
 		downloadPercent = 0
 		cancelDownload = nil
-		for _, b := range []uintptr{settingsBtn, homeBtn, alternateBtn, reinstallBtn, detailsBtn, launchBtn, siteBtn, discordBtn, foundBtn, pasteBtn, profileBtn} {
+		for _, b := range []uintptr{settingsBtn, homeBtn, alternateBtn, reinstallBtn, detailsBtn, launchBtn, siteBtn, discordBtn, foundBtn, pasteBtn, profileBtn,editionSelectBtn} {
 			enable.Call(b, 1)
 		}
 		for _, b := range settingsControls {
@@ -1530,6 +1531,8 @@ func wnd(h, m, w, l uintptr) uintptr {
 			editionMenu()
 		case 29:
 			setDiscordChannel()
+		case 36:
+			toggleArtwork()
 		case 24:
 			if availableLauncher.Version!="" {checkLauncherUpdate()}
 		case 25:
@@ -1590,6 +1593,14 @@ func wnd(h, m, w, l uintptr) uintptr {
 		if isStatusCardControl(l) {
 			gdi.NewProc("SetBkColor").Call(w,rgb(34,34,48))
 			return cardBrush
+		}
+		if layoutReady {
+			if settingsOpen && l!=headerLabel || l==info || isLinkPanelControl(l){
+				gdi.NewProc("SetBkColor").Call(w,rgb(34,34,48))
+				return cardBrush
+			}
+			b,_,_:=gdi.NewProc("GetStockObject").Call(5)
+			return b
 		}
 		return backgroundBrush
 	case 0x133: // WM_CTLCOLOREDIT
@@ -1722,7 +1733,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.2")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.3")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))
@@ -1783,6 +1794,9 @@ func main() {
 		child("BUTTON", "История обновлений", 327, 174, 297, 40, 16, 0x1000B),
 		child("BUTTON", "Открыть Discord", 20, 222, 297, 40, 10, 0x1000B),
 		child("BUTTON", "Изменить канал Discord", 327, 222, 297, 40, 29, 0x1000B))
+		artworkToggleBtn=child("BUTTON","",20,282,604,40,36,0x1000B)
+	settingsControls=append(settingsControls,artworkToggleBtn)
+	artworkLabel()
 	selfUpdateBtn = child("BUTTON", "",20,530,604,40,24,0x1000B)
 	showControl(selfUpdateBtn,false)
 	for i,p:=range gameProfiles{
@@ -1840,6 +1854,6 @@ func main() {
 }
 
 func canSelectWhileChecking(id uintptr)bool{
- switch id {case 7,28,21,22,23,27,11,14,30,31,32,33,34,35,8,10,29:return true}
+ switch id {case 7,28,21,22,23,27,11,14,30,31,32,33,34,35,8,10,29,36:return true}
  return false
 }

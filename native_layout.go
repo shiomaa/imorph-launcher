@@ -155,8 +155,7 @@ func setScaledFonts(scale int) {
 	if scale == uiScale && uiFont != 0 {
 		return
 	}
-	// Request the modern Windows 11 face. Verify GDI actually selected it,
-	// otherwise use the standard Windows UI font rather than an arbitrary fallback.
+	// Use regular Segoe UI and moderate semibold weights. Verify the selected face.
 	makeFont := func(size, weight int) uintptr {
 		createFace := func(name string) uintptr {
 			face, _ := syscall.UTF16PtrFromString(name)
@@ -247,18 +246,21 @@ func paintLauncherSurface(dc uintptr) {
 	r := getClient(hwnd)
 	fillSurface(dc,uiRect{0,0,int(r.Right),int(r.Bottom)},backgroundBrush,0)
 	if !layoutReady { return }
+	paintExpansionBackground(dc,int(r.Right),int(r.Bottom))
 	s := makeShellLayout(int(r.Right),int(r.Bottom),currentExtra(),windowDPI(hwnd))
 	l := s.content
 	if s.sidebar {
 		nav := uiRect{s.home.X-6,l.y,s.home.W+12,(baseClientHeight+currentExtra())*l.scale/100}
-		fillSurface(dc,nav,navBrush,12*l.scale/100)
+		// Art remains below the navigation; use an opaque panel only in minimal mode.
+		if prefs.DisableArtwork || artworkFrames[activeProfile.ID]==nil{fillSurface(dc,nav,navBrush,12*l.scale/100)}
 		drawSurfaceText(dc,"iMorph",uiRect{nav.X+14,nav.Y+12,nav.W-24,32*l.scale/100},headingFont,rgb(231,231,242),0x8824)
 		drawSurfaceText(dc,"Beta "+launcherVersion,uiRect{nav.X+14,nav.Y+nav.H-34*l.scale/100,nav.W-24,22*l.scale/100},uiFont,rgb(156,152,174),0x8824)
 	}
 	if !settingsOpen{
 		drawSurfaceText(dc,"WORLD OF WARCRAFT",l.place(uiRect{20,48,604,23}),uiFont,rgb(223,198,150),0x8824)
-		drawSurfaceText(dc,activeProfile.Label,l.place(uiRect{20,74,604,46}),statusFont,rgb(245,245,251),0x8824)
+		drawSurfaceText(dc,expansionTitle(activeProfile.ID),l.place(uiRect{20,74,604,46}),statusFont,rgb(245,245,251),0x8824)
 	}
+	if settingsOpen {fillSurface(dc,l.place(uiRect{20,49,604,288}),cardBrush,18*l.scale/100)}
 	if gamePickerOpen{
 		height:=294
 		if editionPickerOpen{height=150}
@@ -269,6 +271,7 @@ func paintLauncherSurface(dc uintptr) {
 		dividerBrush := brush(rgb(57,55,73))
 		fillSurface(dc,line,dividerBrush,0)
 		gdi.NewProc("DeleteObject").Call(dividerBrush)
+		if detailsOpen||linkOpen{fillSurface(dc,l.place(uiRect{20,534+updateRowExtra(),604,210}),cardBrush,18*l.scale/100)}
 	}
 }
 

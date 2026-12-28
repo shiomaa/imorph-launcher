@@ -8,6 +8,15 @@
 - Update hosting and production signing configuration not yet provisioned.
 - Full Windows self-update testing pending.
 
+## 0.13.3 — Immersive preview
+
+- Full-window expansion artwork below native controls, cached locally with a dark overlay and a disable option.
+- Independent game and variant selectors; choosing either closes the selection panel immediately.
+- Snapshot-based refresh prevents stale results when switching profiles.
+- Separate game, local iMorph and site statuses; network failures retain known local status.
+- Segoe UI typography, lighter weights and separate Discord actions without a white popup.
+- Default artwork source URLs for six profiles; source availability and actual Windows visuals remain to be tested.
+
 ## 0.13.2 — development preview
 
 - Removed duplicate site, manual iMorph check and always-visible launcher update actions from settings.

@@ -22,6 +22,7 @@ var profileBtn, gameSelectBtn, editionBaseBtn, editionNetBtn, editionMenuBtn uin
 var prefs struct {
 	Product         string
 	Editions, Paths map[string]string
+	DisableArtwork bool
 }
 
 func initProfiles() {
@@ -140,7 +141,8 @@ func updateProfileUI() {
 		}
 	}
 	if hwnd != 0 {
-		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.13.2")
+		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.13.3")
+		user.NewProc("InvalidateRect").Call(hwnd,0,1)
 	}
 }
 func gameMenu() {
@@ -286,4 +288,16 @@ func refreshGameIndicator() {
 		}
 		invalidate(statusLabel)
 	}
+}
+
+func artworkLabel(){
+	if prefs.DisableArtwork{setButton(artworkToggleBtn,"Тематический фон: выключен")}else{setButton(artworkToggleBtn,"Тематический фон: включён")}
+}
+func toggleArtwork(){
+	old:=prefs.DisableArtwork
+	prefs.DisableArtwork=!old
+	if e:=persistPrefs();e!=nil{prefs.DisableArtwork=old;message(e.Error(),0x30);return}
+	artworkLabel()
+	if !prefs.DisableArtwork{requestArtwork(activeProfile.ID)}
+	user.NewProc("RedrawWindow").Call(hwnd,0,0,0x85)
 }
