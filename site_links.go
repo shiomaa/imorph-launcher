@@ -11,15 +11,13 @@ var anchorPattern = regexp.MustCompile(`(?is)<a\b([^>]*)>(.*?)</a\s*>`)
 var hrefPattern = regexp.MustCompile(`(?i)(?:^|\s)href\s*=\s*(?:"([^"]*)"|'([^']*)')`)
 var comments = regexp.MustCompile(`(?s)<!--.*?-->`)
 
-// Fail closed if the website does not clearly associate a single Base link with the exact Retail release.
+// Current releases precede history. Require one valid edition link in the first exact current card.
 func siteBaseLink(page, game, morph string) string {
 	return siteEditionLink(page, "Retail", "Base", game, morph)
 }
 func siteEditionLink(page, product, edition, game, morph string) string {
 	page = comments.ReplaceAllString(scripts.ReplaceAllString(page, " "), " ")
 	headings := releaseHeading.FindAllStringIndex(page, -1)
-	result := ""
-	matches := 0
 	for i, h := range headings {
 		heading := strings.TrimSpace(spaces.ReplaceAllString(strings.ReplaceAll(html.UnescapeString(tags.ReplaceAllString(page[h[0]:h[1]], " ")), "\u00a0", " "), " "))
 		if !strings.EqualFold(heading, product) {
@@ -34,7 +32,7 @@ func siteEditionLink(page, product, edition, game, morph string) string {
 		if e != nil || len(rr) != 1 || rr[0].Outdated || rr[0].Game != game || rr[0].Morph != morph {
 			continue
 		}
-		matches++
+		result := ""
 		for _, a := range anchorPattern.FindAllStringSubmatch(part, -1) {
 			if !strings.EqualFold(strings.TrimSpace(html.UnescapeString(tags.ReplaceAllString(a[2], " "))), edition) {
 				continue
@@ -53,9 +51,7 @@ func siteEditionLink(page, product, edition, game, morph string) string {
 			}
 			result = link
 		}
+		return result
 	}
-	if matches != 1 {
-		return ""
-	}
-	return result
+	return ""
 }

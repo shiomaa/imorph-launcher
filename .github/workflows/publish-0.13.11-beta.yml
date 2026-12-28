@@ -7,6 +7,29 @@ permissions:
   contents: read
   actions: read
 jobs:
+  ci-ready:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: shiomaa/imorph-launcher
+      SOURCE_SHA: e08c5a95ae05e44cabd7f878a87d9f0e1e0e466f
+      CI_RUN: '52359824818'
+    steps:
+      - name: Require exact successful source build
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 90); do
+            gh api "repos/$GH_REPO/actions/runs/$CI_RUN" > run.json
+            jq -e --arg sha "$SOURCE_SHA" '.head_sha == $sha and .head_branch == "develop"' run.json
+            if jq -e '.status == "completed"' run.json >/dev/null; then
+              jq -e '.conclusion == "success"' run.json
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
   publish:
     needs: [windows-smoke, live-artwork]
     if: github.repository == 'shiomaa/imorph-launcher'
@@ -17,8 +40,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: shiomaa/imorph-launcher
-      SOURCE_SHA: 4a310c0b5384e42142dfdd198e87d257600da22e
-      CI_RUN: '52356392528'
+      SOURCE_SHA: e08c5a95ae05e44cabd7f878a87d9f0e1e0e466f
+      CI_RUN: '52359824818'
     steps:
       - name: Verify the exact successful build and download artifacts
         shell: bash
@@ -44,15 +67,16 @@ jobs:
             dist/iMorphLauncher_Setup_0.13.11.exe dist/iMorphLauncher.exe dist/SHA256SUMS.txt \
             --target "$SOURCE_SHA" --prerelease --latest=false \
             --title "iMorph Launcher 0.13.11 Beta — Artwork and edition cards" \
-            --notes "Testing preview. Edition descriptions and use cases, startup preparation of official artwork for all six profiles, persistent local cache and a Windows system-proxy transport fallback. Publisher images are not embedded in the public installer. First download still requires network access. No recurring download service or AI images. Installer is not Authenticode-signed."
+            --notes "Testing preview. Fixes duplicate current/history download cards for Base, Net and Menu; verifies archive edition and version before installation. Explicit manual-link fallback. Batched native rendering and short page transitions; rapid navigation smoke check. Also includes edition descriptions and official artwork download/cache fixes. Live artwork and native smoke tests gate publication. Actual visual smoothness and live MEGA installation on user machines are not verified. Installer is not Authenticode-signed."
   windows-smoke:
+    needs: ci-ready
     if: github.repository == 'shiomaa/imorph-launcher'
     runs-on: windows-latest
     timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: shiomaa/imorph-launcher
-      CI_RUN: '52356392528'
+      CI_RUN: '52359824818'
     steps:
       - name: Download exact build
         shell: pwsh
@@ -185,6 +209,17 @@ jobs:
             Wait-Check { [LauncherSmoke]::CardCorners($h) } 'Update button corner matches settings card'
             Click-Control 27
             Wait-Check { (Visible 7) -and (Visible 28) -and !(Visible 24) } 'Return home; update button only in Settings'
+            for ($n=0; $n -lt 12; $n++) {
+              Click-Control 11
+              Click-Control 27
+            }
+            Start-Sleep -Milliseconds 250
+            Wait-Check { (Visible 7) -and (Visible 28) -and !(Visible 24) -and [LauncherSmoke]::IsWindowEnabled($h) -and [LauncherSmoke]::ControlsFit($h,[int[]]@(7,28,5,11,27,14,38)) } 'Rapid navigation ends on responsive home'
+            Click-Control 11
+            Start-Sleep -Milliseconds 250
+            Wait-Check { (Visible 24) -and !(Visible 7) -and [LauncherSmoke]::ControlsFit($h,[int[]]@(6,10,16,24,36,37,11,27)) } 'Settings stable after rapid navigation'
+            Click-Control 27
+            Start-Sleep -Milliseconds 250
             Click-Control 7
             Wait-Check { Visible 30 } 'Retail choice available again'
             Click-Control 30
@@ -245,12 +280,13 @@ jobs:
           }
 
   live-artwork:
+    needs: ci-ready
     runs-on: windows-latest
     timeout-minutes: 12
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: shiomaa/imorph-launcher
-      CI_RUN: '52356392528'
+      CI_RUN: '52359824818'
     steps:
       - name: Download verified launcher
         shell: pwsh

@@ -10,6 +10,9 @@
 
 ## 0.13.11 — Artwork preparation and edition descriptions
 
+- Resolve duplicate current/history cards by selecting the first exact current card and the requested edition link, rejecting ambiguity within that card. Manual link fallback is explicit; install actions no longer silently open a browser.
+- Batch native page changes, use composited child rendering, and synchronize frame geometry for short 180 ms transitions. No animation timer while idle.
+
 - Three edition cards with concise descriptions and use cases.
 - Prepare all missing official artwork profiles once per launch, active profile first; cache verified images locally. Use Windows Internet settings as an alternative transport when Go HTTP fails.
 - Use a verified smaller official Midnight editorial image and a verified MoP wallpaper URL; installer creates the Artwork directory.

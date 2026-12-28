@@ -72,7 +72,7 @@ func positionControl(h uintptr, r uiRect) {
 		return
 	}
 	if previous,ok:=positionedControls[h];ok&&previous==r{return}
-	if ok,_,_:=user.NewProc("SetWindowPos").Call(h,0,uintptr(r.X),uintptr(r.Y),uintptr(r.W),uintptr(r.H),0x4|0x10);ok!=0{positionedControls[h]=r}
+	if ok,_,_:=user.NewProc("SetWindowPos").Call(h,0,uintptr(r.X),uintptr(r.Y),uintptr(r.W),uintptr(r.H),0x4|0x8|0x10);ok!=0{positionedControls[h]=r}
 }
 func arrange() {
 	if !layoutReady {
@@ -84,7 +84,7 @@ func arrange() {
 	}
 	shell := makeShellLayout(int(r.Right), int(r.Bottom), currentExtra(), windowDPI(hwnd))
 	l := shell.content
-	l.y+=pageOffset(l,int(r.Bottom))
+	l.y+=pageOffset(l)
 	setScaledFonts(l.scale)
 	for h, base := range controlRects {
 		if h == siteBtn || h == discordBtn || h == foundBtn || h == pasteBtn || h == reinstallBtn || h == homeBtn || h == settingsBtn {
@@ -111,7 +111,7 @@ func arrange() {
 			}
 		}
 	}
-	user.NewProc("InvalidateRect").Call(hwnd, 0, 1)
+	if !panelBatch{redrawPage(false)}
 }
 
 type minMaxInfo struct{ Reserved, MaxSize, MaxPosition, MinTrack, MaxTrack struct{ X, Y int32 } }
@@ -263,7 +263,7 @@ func paintLauncherSurface(dc uintptr) {
 		drawSurfaceText(dc,"iMorph",uiRect{nav.X+14,nav.Y+12,nav.W-24,32*l.scale/100},headingFont,rgb(231,231,242),0x8824)
 		drawSurfaceText(dc,"Beta "+launcherVersion,uiRect{nav.X+14,nav.Y+nav.H-34*l.scale/100,nav.W-24,22*l.scale/100},uiFont,rgb(156,152,174),0x8824)
 	}
-	l.y+=pageOffset(l,int(r.Bottom))
+	l.y+=pageOffset(l)
 	if !settingsOpen{
 		drawSurfaceText(dc,"WORLD OF WARCRAFT",l.place(uiRect{20,48,604,23}),uiFont,rgb(223,198,150),0x8824)
 		drawSurfaceText(dc,expansionTitle(activeProfile.ID),l.place(uiRect{20,74,604,46}),expansionFont,rgb(245,245,251),0x8824)
@@ -291,10 +291,30 @@ func updateRowExtra() int {
 	return 0
 }
 
+
 var pageMotionActive bool
 var pageMotionStart time.Time
 var previousPage string
-const pageMotionDuration = 140
+var pageFrame int
+var panelBatch, panelRedrawDisabled bool
+const pageMotionDuration = 180
+func redrawPage(immediate bool){
+	flags:=uintptr(0x85)
+	if immediate{flags|=0x100}
+	user.NewProc("RedrawWindow").Call(hwnd,0,0,flags)
+}
+func beginPanelBatch(){
+	panelBatch=true
+	if layoutReady{
+		visible,_,_:=user.NewProc("IsWindowVisible").Call(hwnd)
+		if visible!=0{send.Call(hwnd,0x000B,0,0);panelRedrawDisabled=true}
+	}
+}
+func endPanelBatch(){
+	panelBatch=false
+	if panelRedrawDisabled{send.Call(hwnd,0x000B,1,0);panelRedrawDisabled=false}
+	if layoutReady{redrawPage(true)}
+}
 func currentPageKey()string{
 	if settingsOpen{return "settings"}
 	if gamePickerOpen{if editionPickerOpen{return "variant"};return "game"}
@@ -306,22 +326,27 @@ func beginPageTransition(){
 	key:=currentPageKey()
 	old:=previousPage
 	previousPage=key
-	if old==key||old==""||!layoutReady||!progressMotionAllowed(){return}
-	if minimized,_,_:=user.NewProc("IsIconic").Call(hwnd);minimized!=0{return}
+	if old==key||old==""||!layoutReady{return}
+	if !progressMotionAllowed(){stopPageTransition();return}
+	if minimized,_,_:=user.NewProc("IsIconic").Call(hwnd);minimized!=0{stopPageTransition();return}
 	pageMotionStart=time.Now()
+	pageFrame=8
 	pageMotionActive=true
-	if t,_,_:=user.NewProc("SetTimer").Call(hwnd,45,16,0);t==0{pageMotionActive=false}
+	if t,_,_:=user.NewProc("SetTimer").Call(hwnd,45,16,0);t==0{stopPageTransition()}
 }
-func pageOffset(l uiLayout,height int)int{
-	if !pageMotionActive{return 0}
-	available:=max(0,height-l.y-(baseClientHeight+currentExtra())*l.scale/100)
-	distance:=min(available,max(1,8*l.scale/100))
-	return pageSlideOffset(distance,int(time.Since(pageMotionStart)/time.Millisecond),pageMotionDuration)
+func stopPageTransition(){
+	pageMotionActive=false
+	pageFrame=0
+	user.NewProc("KillTimer").Call(hwnd,45)
 }
+func pageOffset(l uiLayout)int{return -pageFrame*l.scale/100}
 func tickPageTransition(){
-	if minimized,_,_:=user.NewProc("IsIconic").Call(hwnd);minimized!=0||time.Since(pageMotionStart)>=pageMotionDuration*time.Millisecond{
-		pageMotionActive=false
-		user.NewProc("KillTimer").Call(hwnd,45)
-	}
+	if !pageMotionActive{return}
+	now:=int(time.Since(pageMotionStart)/time.Millisecond)
+	next:=pageSlideOffset(8,now,pageMotionDuration)
+	if minimized,_,_:=user.NewProc("IsIconic").Call(hwnd);minimized!=0{stopPageTransition();arrange();return}
+	if next==pageFrame&&now<pageMotionDuration{return}
+	pageFrame=next
+	if now>=pageMotionDuration{stopPageTransition()}
 	arrange()
 }
