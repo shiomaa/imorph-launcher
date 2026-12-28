@@ -61,7 +61,7 @@ func TestNeutralStatusTitles(t *testing.T) {
 		{"missing morph", "71586", "", "", false, false, true, true, false, "iMorph не установлен"},
 		{"repair", "71586", "71586", "1.5.388", false, false, true, true, false, "Требуется восстановление"},
 		{"waiting", "71586", "71423", "1.5.388", true, false, true, false, false, "Ожидается обновление"},
-		{"offline", "71586", "71423", "1.5.388", true, false, false, false, false, "Не удалось проверить версию"},
+		{"offline", "71586", "71423", "1.5.388", true, false, false, false, false, "Версия iMorph устарела"},
 		{"ready", "71586", "71586", "1.5.388", true, true, true, true, false, "Готов к запуску"},
 	}
 	for _, x := range tests {
@@ -86,4 +86,12 @@ func TestGameRunStates(t *testing.T) {
 		v:=classifyGamePaths(x.paths,"wow.exe",x.verified)
 		if v.Ready!=x.ready || v.Title!=x.title { t.Fatalf("%+v => %+v",x,v) }
 	}
+}
+
+func TestOfflineLocalState(t *testing.T){
+	v:=viewFor("71586","","",false,false,false,false,false)
+	if v.Title!="iMorph не установлен"||v.Action!="refresh"||!v.ManualFile{t.Fatal(v)}
+	for _,x:=range []struct{g,r,m string;valid,allowed bool;want string}{
+		{"1","","",false,false,"Не установлен"},{"2","1","1.5.3",true,false,"Устарел"},{"1","1","1.5.3",false,false,"Файлы не проверены"},{"1","1","1.5.3",true,false,"Не подтверждён"},{"1","1","1.5.3",true,true,"Совместим"},
+	}{if got:=localMorphState(x.g,x.r,x.m,x.valid,x.allowed);got!=x.want{t.Fatal(got,x.want)}}
 }

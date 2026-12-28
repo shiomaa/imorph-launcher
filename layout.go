@@ -2,8 +2,8 @@ package main
 
 // All measurements are logical client pixels at the existing system DPI.
 const minClientWidth = 600
-const baseClientHeight = 510
-const defaultClientWidth = 850
+const baseClientHeight = 530
+const defaultClientWidth = 900
 const maxContentWidth = 900 // preferred content width at 96 DPI
 
 type uiRect struct{ X, Y, W, H int }
@@ -56,7 +56,7 @@ func (l uiLayout) secondary(i, n int) uiRect {
 		width = 196
 	}
 	x := (644-n*(width+8)+8)/2 + i*(width+8)
-	return l.place(uiRect{x, 460, width, 34})
+	return l.place(uiRect{x, 478, width, 34})
 }
 
 type shellLayout struct {
@@ -76,6 +76,8 @@ func makeShellLayout(w, h, extra, dpi int) shellLayout {
 		nav:=154*effective/96
 		l:=makeLayoutForDPI(w-nav,h,extra,effective)
 		l.x+=nav
+		l.x=max(l.x,nav+8*effective/96)
+		l.width=min(l.width,max(1,w-l.x-8*effective/96))
 		if w*96/dpi>=1200 {l.y=max(0,min(l.y,32*dpi/96))}
 		return shellLayout{l, true,
 			uiRect{l.x-nav, l.y+58*l.scale/100, nav-12*effective/96, 38*l.scale/100},

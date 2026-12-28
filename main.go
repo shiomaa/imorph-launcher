@@ -48,7 +48,8 @@ type State struct {
 
 var client = &http.Client{Timeout: 8 * time.Second}
 
-func latest() ([]Release, error) {
+func latest() ([]Release, error) { return latestFor(activeProfile,activeEdition) }
+func latestFor(profile gameProfile,edition string) ([]Release,error) {
 	req, e := http.NewRequest("GET", website, nil)
 	if e != nil {
 		return nil, e
@@ -69,11 +70,11 @@ func latest() ([]Release, error) {
 	if e != nil {
 		return nil, fmt.Errorf("Чтение сайта: %w", e)
 	}
-	r, err := parseSiteFor(string(b), activeProfile.Site)
+	r, err := parseSiteFor(string(b), profile.Site)
 	if err == nil {
 		for i := range r {
 			if !r[i].Outdated {
-				r[i].BaseURL = siteEditionLink(string(b), activeProfile.Site, activeEdition, r[i].Game, r[i].Morph)
+				r[i].BaseURL = siteEditionLink(string(b), profile.Site, edition, r[i].Game, r[i].Morph)
 			}
 		}
 	}
@@ -95,9 +96,10 @@ func hashFile(p string) (string, error) {
 	defer f.Close()
 	return hashReader(f)
 }
-func load() State {
+func load() State { return loadAt(statePath) }
+func loadAt(path string) State {
 	var s State
-	b, e := os.ReadFile(statePath)
+	b, e := os.ReadFile(path)
 	if e == nil {
 		_ = json.Unmarshal(b, &s)
 	}
@@ -135,14 +137,15 @@ func cmdHidden(name string, args ...string) *exec.Cmd {
 	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	return c
 }
-func wowVersion() (string, error) {
-	if p, ok := profileForPath(gamePath); !ok || p.ID != activeProfile.ID {
+func wowVersion() (string, error) {return wowVersionFor(gamePath,activeProfile.ID)}
+func wowVersionFor(path,id string) (string,error) {
+	if p, ok := profileForPath(path); !ok || p.ID != id {
 		return "", errors.New("Выбран файл другой версии игры")
 	}
-	if _, e := os.Stat(gamePath); e != nil {
+	if _, e := os.Stat(path); e != nil {
 		return "", e
 	}
-	esc := strings.ReplaceAll(gamePath, "'", "''")
+	esc := strings.ReplaceAll(path, "'", "''")
 	ctx,cancel:=context.WithTimeout(context.Background(),8*time.Second)
 	defer cancel()
 	cmd:=exec.CommandContext(ctx,"powershell.exe","-NoProfile","-NonInteractive","-Command","(Get-Item -LiteralPath '"+esc+"').VersionInfo.ProductVersion")
@@ -157,11 +160,12 @@ func wowVersion() (string, error) {
 	}
 	return v, nil
 }
-func fileCheck(s State) string {
+func fileCheck(s State) string {return fileCheckAt(s,install)}
+func fileCheckAt(s State,dir string) string {
 	if s.Morph == "" {
 		return "не зарегистрированы"
 	}
-	if e := checkManifest(install, s.Files); e != nil {
+	if e := checkManifest(dir, s.Files); e != nil {
 		return e.Error()
 	}
 	return "SHA-256 совпадают"
@@ -522,6 +526,10 @@ var linkEdit, linkError, linkConfirmBtn, linkCancelBtn, settingsPasteBtn, settin
 var linkEditBrush uintptr
 var detailsBtn, siteBtn, checkSettingsBtn uintptr
 var homeBtn, alternateBtn, reinstallBtn, gameStatusLabel, morphStatusLabel uintptr
+var editionSelectBtn, gameSelectCaption, editionSelectCaption, siteCaption, siteStatusLabel uintptr
+var editionPickerControls []uintptr
+var editionPickerOpen bool
+var siteValueColor uintptr
 var alternativesOpen bool
 var homeAlternatives []uintptr
 var currentAction string
@@ -553,7 +561,8 @@ func downloads() string {
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, "Downloads")
 }
-func findZip(g string, s State, validFiles bool) string {
+func findZip(g string, s State, validFiles bool) string {return findZipFor(g,s,validFiles,activeEdition)}
+func findZipFor(g string,s State,validFiles bool,edition string) string {
 	if g == "" {
 		return ""
 	}
@@ -569,7 +578,7 @@ func findZip(g string, s State, validFiles bool) string {
 			continue
 		}
 		m, ok := archiveDetails(f.Name())
-		if !ok || m.Game != g || m.Edition != activeEdition {
+		if !ok || m.Game != g || m.Edition != edition {
 			continue
 		}
 		if registered && !versionGreater(m.Morph, s.Morph) {
@@ -635,11 +644,13 @@ type refreshResult struct {
 	addonMissing bool
 	addonErr error
 }
-var refreshing bool
+var refreshing, refreshAgain bool
 var refreshResults = make(chan refreshResult,1)
 var reinstallLink,reinstallGame,reinstallMorph string
 func refresh() {
-	if refreshing || downloading || launcherBusy { return }
+	if downloading || launcherBusy {return}
+	if refreshing { refreshAgain=true } 
+	already:=refreshing
 	refreshing=true
 	reinstallLink,reinstallGame,reinstallMorph="","",""
 	if linkOpen {
@@ -656,17 +667,24 @@ func refresh() {
 	alternativesOpen = false
 	setButton(alternateBtn, "Другие способы установки")
 	textSet(morphStatusLabel, "Проверка…")
+	textSet(siteStatusLabel,"Проверка…")
+	siteValueColor=rgb(166,169,193)
 	morphValueColor = rgb(166,169,193)
 	for _, h := range []uintptr{siteBtn, discordBtn, foundBtn, pasteBtn, reinstallBtn} {
 		showControl(h, false)
 	}
 	showControl(alternateBtn,false)
+	if already{return}
 	window:=hwnd
+	profile,edition,game,dir,state:=activeProfile,activeEdition,gamePath,install,statePath
 	go func(){
-		s,g,r,e:=verify()
-		f:=fileCheck(s)
-		at,am,ae:=addonStatus(gamePath,s.Files)
-		archive:=findZip(g,s,f=="SHA-256 совпадают")
+		s:=loadAt(state)
+		g,e:=wowVersionFor(game,profile.ID)
+		var r []Release
+		if e==nil {r,e=latestFor(profile,edition)}
+		f:=fileCheckAt(s,dir)
+		at,am,ae:=addonStatus(game,s.Files)
+		archive:=findZipFor(g,s,f=="SHA-256 совпадают",edition)
 		refreshResults<-refreshResult{s,g,r,e,f,at,archive,am,ae}
 		user.NewProc("PostMessageW").Call(window,0x8012,0,0)
 	}()
@@ -675,6 +693,7 @@ func finishRefresh(){
 	var result refreshResult
 	select {case result=<-refreshResults: default:return}
 	refreshing=false
+	if refreshAgain {refreshAgain=false;refresh();return}
 	s,g,r,e:=result.s,result.g,result.r,result.err
 	displayGame := g
 	if displayGame == "" {
@@ -719,6 +738,7 @@ func finishRefresh(){
 		addonText = addonErr.Error()
 	}
 	lastDetails += "\r\nАддон: " + addonText + "\r\nПапка: " + install
+	if e!=nil{lastDetails+="\r\nПричина проверки: "+e.Error()}
 	textSet(info, lastDetails)
 	foundPath = result.archive
 	canLaunch := allowedWithHashes(s, g, r, validFiles)
@@ -742,6 +762,7 @@ func finishRefresh(){
 			downloadLink, downloadGame, downloadMorph = best.BaseURL, g, best.Morph
 			v.Action = "download"
 			v.Button = "Скачать и установить"
+			if s.Morph!="" && v.Tone!="error" {v.Button="Обновить iMorph"}
 			if v.Tone == "error" {
 				v.Button = "Скачать и восстановить"
 			}
@@ -765,16 +786,14 @@ func finishRefresh(){
 	textSet(foundLabel, v.Body)
 	setButton(launchBtn, v.Button)
 	enable.Call(launchBtn, 1)
-	if canLaunch {
-		textSet(morphStatusLabel, "Версия совпадает")
-		morphValueColor = rgb(99,220,163)
-	} else if s.Morph == "" {
-		textSet(morphStatusLabel, "Не зарегистрирован")
-		morphValueColor = rgb(125,181,250)
-	} else {
-		textSet(morphStatusLabel, "Не подтверждён")
-		morphValueColor = rgb(245,194,104)
-	}
+	local:=localMorphState(g,s.Game,s.Morph,validFiles,canLaunch)
+	textSet(morphStatusLabel,local)
+	morphValueColor=rgb(245,194,104)
+	if canLaunch {morphValueColor=rgb(99,220,163)} else if local=="Не установлен" {morphValueColor=rgb(125,181,250)} else if local=="Файлы не проверены" {morphValueColor=rgb(248,112,127)}
+	siteValueColor=rgb(245,194,104)
+	siteLabel:="Нет совместимой версии"
+	if g=="" {siteLabel="Сборка не определена"} else if e!=nil {siteLabel="Ошибка проверки";siteValueColor=rgb(248,112,127)} else if hasGame(r,g) {siteLabel="Версия доступна";siteValueColor=rgb(99,220,163)}
+	textSet(siteStatusLabel,siteLabel)
 	if v.Action == "launch" {
 		homeAlternatives = []uintptr{reinstallBtn, pasteBtn, foundBtn}
 	} else if g != "" {
@@ -1203,13 +1222,14 @@ func reinstallFromSite() {
 
 func goHome() {
 	settingsOpen, gamePickerOpen, detailsOpen, linkOpen = false,false,false,false
+	editionPickerOpen=false
 	applyPanels()
 	refreshGameIndicator()
 }
 
 func applyPanels() {
 	home := !settingsOpen && !gamePickerOpen
-	for _, h := range []uintptr{statusLabel, foundLabel, launchBtn, profileBtn, detailsBtn, gameStatusLabel, morphStatusLabel, gameCaption, morphCaption} {
+	for _, h := range []uintptr{statusLabel, foundLabel, launchBtn, detailsBtn, gameStatusLabel, morphStatusLabel, gameCaption, morphCaption,siteCaption,siteStatusLabel} {
 		showControl(h, home)
 	}
 	syncAlternatives()
@@ -1219,14 +1239,12 @@ func applyPanels() {
 	for _, h := range settingsControls {
 		showControl(h, settingsOpen && !gamePickerOpen)
 	}
-	for _, h := range gamePickerControls {
-		showControl(h, gamePickerOpen)
-	}
+	for _, h := range gamePickerControls {showControl(h,gamePickerOpen&&!editionPickerOpen)}
+	for _, h := range editionPickerControls {showControl(h,gamePickerOpen&&editionPickerOpen)}
+	for _,h:=range []uintptr{profileBtn,editionSelectBtn,gameSelectCaption,editionSelectCaption}{showControl(h,!settingsOpen)}
 	showControl(info, home && detailsOpen)
 	showControl(selfUpdateBtn,home && availableLauncher.Version!="")
-	if gamePickerOpen {
-		textSet(headerLabel, "Игра и вариант")
-	} else if settingsOpen {
+	if settingsOpen {
 		textSet(headerLabel, "Настройки")
 	} else {
 		textSet(headerLabel, "iMorph Launcher")
@@ -1244,6 +1262,7 @@ func applyPanels() {
 	fitPanels(delta)
 }
 func toggleSettings() {
+	editionPickerOpen=false
 	gamePickerOpen = false
 	settingsOpen = true
 	detailsOpen = false
@@ -1480,7 +1499,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 		}
 		return 0
 	case 0x111:
-		if launcherBusy || (downloading && w&0xffff != 5) || (refreshing && w&0xffff != 11 && w&0xffff != 27 && w&0xffff != 14) {
+		if launcherBusy || (downloading && w&0xffff != 5) || (refreshing && !canSelectWhileChecking(w&0xffff)) {
 			return 0
 		}
 		switch w & 0xffff {
@@ -1507,6 +1526,10 @@ func wnd(h, m, w, l uintptr) uintptr {
 			chooseWow()
 		case 7:
 			gameMenu()
+		case 28:
+			editionMenu()
+		case 29:
+			setDiscordChannel()
 		case 24:
 			if availableLauncher.Version!="" {checkLauncherUpdate()}
 		case 25:
@@ -1529,7 +1552,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 		case 9:
 			useZip("")
 		case 10:
-			discordMenu()
+			openDiscord()
 		case 11:
 			toggleSettings()
 		case 12:
@@ -1562,6 +1585,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 		}
 		if l == gameStatusLabel && gameValueColor != 0 { col = gameValueColor }
 		if l == morphStatusLabel && morphValueColor != 0 { col = morphValueColor }
+		if l==siteStatusLabel&&siteValueColor!=0 {col=siteValueColor}
 		gdi.NewProc("SetTextColor").Call(w, col)
 		if isStatusCardControl(l) {
 			gdi.NewProc("SetBkColor").Call(w,rgb(34,34,48))
@@ -1650,7 +1674,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 				font = primaryFont
 			}
 			oldFont, _, _ := selectObject.Call(d.DC, font)
-			if d.Hwnd == profileBtn { drawGameBanner(d,fg,fill,edge) } else if d.CtlID >=30 && d.CtlID<=35 {
+			if d.CtlID >=30 && d.CtlID<=35 {
 				drawGameChoice(d,gameProfiles[int(d.CtlID)-30],label,fg,fill)
 			} else { drawButtonContent(d,label,fg,fill) }
 
@@ -1730,61 +1754,59 @@ func main() {
 	headerLabel = child("STATIC", "iMorph Launcher", 20, 12, 302, 32, 0, 0)
 	homeBtn = child("BUTTON", "Главная", 340, 10, 136, 34, 27, 0x1000B)
 	settingsBtn = child("BUTTON", "Настройки", 488, 10, 136, 34, 11, 0x1000B)
-	profileBtn = child("BUTTON", "Retail · Base", 20, 56, 604, 122, 7, 0x1000B)
-	statusLabel = child("STATIC", "", 38, 204, 568, 39, 0, 1)
-	foundLabel = child("STATIC", "", 42, 247, 560, 44, 0, 1)
+	gameSelectCaption=child("STATIC","Версия игры",20,130,386,20,0,0)
+	editionSelectCaption=child("STATIC","Вариант iMorph",420,130,204,20,0,0)
+	profileBtn=child("BUTTON","Retail / Midnight",20,153,386,36,7,0x1000B)
+	editionSelectBtn=child("BUTTON","Base",420,153,204,36,28,0x1000B)
+	statusLabel = child("STATIC", "", 38, 211, 568, 38, 0, 1)
+	foundLabel = child("STATIC", "", 42, 250, 560, 42, 0, 1)
 	gameCaption = child("STATIC", "World of Warcraft", 42, 304, 250, 22, 0, 0)
 	gameStatusLabel = child("STATIC", "Проверка…", 300, 304, 302, 22, 0, 2)
 	morphCaption = child("STATIC", "iMorph", 42, 332, 250, 22, 0, 0)
 	morphStatusLabel = child("STATIC", "Проверка…", 300, 332, 302, 22, 0, 2)
-	launchBtn = child("BUTTON", "Проверка…", 40, 365, 564, 46, 5, 0x1000B)
-	alternateBtn = child("BUTTON", "Другие способы установки", 40, 420, 350, 32, 26, 0x1000B)
-	detailsBtn = child("BUTTON", "Подробнее", 404, 420, 200, 32, 14, 0x1000B)
-	siteBtn = child("BUTTON", "Сайт загрузок", 20, 460, 180, 34, 3, 0x1000B)
-	discordBtn = child("BUTTON", "Релизы в Discord", 218, 460, 180, 34, 8, 0x1000B)
-	foundBtn = child("BUTTON", "Из ZIP-архива", 416, 460, 180, 34, 9, 0x1000B)
-	pasteBtn = child("BUTTON", "По ссылке MEGA", 218, 460, 180, 34, 17, 0x1000B)
-	reinstallBtn = child("BUTTON", "С сайта", 20, 460, 180, 34, 25, 0x1000B)
-	info = child("STATIC", "", 20, 522, 604, 220, 0, 0)
+	siteCaption=child("STATIC","Источник обновлений",42,356,250,22,0,0)
+	siteStatusLabel=child("STATIC","Проверка…",300,356,302,22,0,2)
+	launchBtn = child("BUTTON", "Проверка…", 40, 384, 564, 46, 5, 0x1000B)
+	alternateBtn = child("BUTTON", "Другие способы установки", 40, 439, 350, 32, 26, 0x1000B)
+	detailsBtn = child("BUTTON", "Подробнее", 404, 439, 200, 32, 14, 0x1000B)
+	siteBtn = child("BUTTON", "Сайт загрузок", 20, 478, 180, 34, 3, 0x1000B)
+	discordBtn = child("BUTTON", "Релизы в Discord", 218, 478, 180, 34, 8, 0x1000B)
+	foundBtn = child("BUTTON", "Из ZIP-архива", 416, 478, 180, 34, 9, 0x1000B)
+	pasteBtn = child("BUTTON", "По ссылке MEGA", 218, 478, 180, 34, 17, 0x1000B)
+	reinstallBtn = child("BUTTON", "С сайта", 20, 478, 180, 34, 25, 0x1000B)
+	info = child("STATIC", "", 20, 542, 604, 220, 0, 0)
 	behaviorSection := child("STATIC", "Поведение приложения", 20, 57, 604, 22, 0, 0)
 	keepBtn = child("BUTTON", "", 20, 84, 604, 40, 12, 0x1000B)
 	serviceSection := child("STATIC", "Обслуживание", 20, 145, 604, 22, 0, 0)
 	settingsControls = append(settingsControls, behaviorSection, keepBtn, serviceSection,
 		child("BUTTON", "Расположение игры", 20, 174, 297, 40, 6, 0x1000B),
-		child("BUTTON", "Discord", 327, 174, 297, 40, 10, 0x1000B),
-		child("BUTTON", "История обновлений", 20, 222, 604, 40, 16, 0x1000B))
-	selfUpdateBtn = child("BUTTON", "",20,510,604,40,24,0x1000B)
+		child("BUTTON", "История обновлений", 327, 174, 297, 40, 16, 0x1000B),
+		child("BUTTON", "Открыть Discord", 20, 222, 297, 40, 10, 0x1000B),
+		child("BUTTON", "Изменить канал Discord", 327, 222, 297, 40, 29, 0x1000B))
+	selfUpdateBtn = child("BUTTON", "",20,530,604,40,24,0x1000B)
 	showControl(selfUpdateBtn,false)
-	pickerHint := child("STATIC", "Для каждой игры сохраняются свои файлы и настройки.", 20, 56, 604, 36, 0, 0)
-	gamePickerControls = append(gamePickerControls, pickerHint)
-	for i, p := range gameProfiles {
-		gameChoiceButtons[i] = child("BUTTON", p.Label, 20, 96+i*46, 604, 40, 30+i, 0x1000B)
-		gamePickerControls = append(gamePickerControls, gameChoiceButtons[i])
+	for i,p:=range gameProfiles{
+		gameChoiceButtons[i]=child("BUTTON",p.Label,30,202+i*46,584,40,30+i,0x1000B)
+		gamePickerControls=append(gamePickerControls,gameChoiceButtons[i])
 	}
-	editionHeading := child("STATIC", "Вариант iMorph", 20, 380, 604, 22, 0, 0)
-	editionBaseBtn = child("BUTTON", "Base", 20, 409, 195, 37, 21, 0x1000B)
-	editionNetBtn = child("BUTTON", "Net", 224, 409, 195, 37, 22, 0x1000B)
-	editionMenuBtn = child("BUTTON", "Menu", 429, 409, 195, 37, 23, 0x1000B)
-	baseDesc := child("STATIC", "Стандартный", 20, 454, 195, 44, 0, 1)
-	netDesc := child("STATIC", "Сетевой вариант", 224, 454, 195, 44, 0, 1)
-	menuDesc := child("STATIC", "Версия с меню", 429, 454, 195, 44, 0, 1)
-	gamePickerControls = append(gamePickerControls,editionHeading,editionBaseBtn,editionNetBtn,editionMenuBtn,baseDesc,netDesc,menuDesc)
-	for _, h := range gamePickerControls {
-		showControl(h, false)
-	}
+	editionBaseBtn=child("BUTTON","Base — стандартный",30,202,584,40,21,0x1000B)
+	editionNetBtn=child("BUTTON","Net — сетевой вариант",30,248,584,40,22,0x1000B)
+	editionMenuBtn=child("BUTTON","Menu — версия с меню",30,294,584,40,23,0x1000B)
+	editionPickerControls=[]uintptr{editionBaseBtn,editionNetBtn,editionMenuBtn}
+	for _,h:=range append(append([]uintptr{},gamePickerControls...),editionPickerControls...){showControl(h,false)}
 	updateProfileUI()
 	keepLabel()
-	linkHeading = child("STATIC", "Ссылка на скачивание MEGA", 20, 518, 604, 30, 0, 0)
-	linkHint := child("STATIC", "Вставь полную ссылку из официального релиза, включая ключ после #.\r\nФормат: https://mega.nz/file/ID#КЛЮЧ", 20, 552, 604, 50, 0, 0)
-	linkEdit = child("EDIT", "", 20, 604, 604, 32, 19, 0x00010080)
+	linkHeading = child("STATIC", "Ссылка на скачивание MEGA", 20, 538, 604, 30, 0, 0)
+	linkHint := child("STATIC", "Вставь полную ссылку из официального релиза, включая ключ после #.\r\nФормат: https://mega.nz/file/ID#КЛЮЧ", 20, 572, 604, 50, 0, 0)
+	linkEdit = child("EDIT", "", 20, 624, 604, 32, 19, 0x00010080)
 	send.Call(linkEdit, 0x00D3, 3, 12|(12<<16)) // EM_SETMARGINS
 	send.Call(linkEdit, 0x00C5, 2048, 0)        // EM_SETLIMITTEXT
 	cue, _ := syscall.UTF16PtrFromString("https://mega.nz/file/…#…")
 	send.Call(linkEdit, 0x1501, 1, uintptr(unsafe.Pointer(cue))) // EM_SETCUEBANNER
 	runtime.KeepAlive(cue)
-	linkError = child("STATIC", "", 20, 642, 604, 26, 0, 0)
-	linkConfirmBtn = child("BUTTON", "Скачать", 20, 674, 297, 38, 18, 0x1000B)
-	linkCancelBtn = child("BUTTON", "Отмена", 327, 674, 297, 38, 20, 0x1000B)
+	linkError = child("STATIC", "", 20, 662, 604, 26, 0, 0)
+	linkConfirmBtn = child("BUTTON", "Скачать", 20, 694, 297, 38, 18, 0x1000B)
+	linkCancelBtn = child("BUTTON", "Отмена", 327, 694, 297, 38, 20, 0x1000B)
 	linkControls = []uintptr{linkHeading, linkHint, linkEdit, linkError, linkConfirmBtn, linkCancelBtn}
 	for _, h := range linkControls {
 		showControl(h, false)
@@ -1815,4 +1837,9 @@ func main() {
 		user.NewProc("TranslateMessage").Call(uintptr(unsafe.Pointer(&m)))
 		user.NewProc("DispatchMessageW").Call(uintptr(unsafe.Pointer(&m)))
 	}
+}
+
+func canSelectWhileChecking(id uintptr)bool{
+ switch id {case 7,28,21,22,23,27,11,14,30,31,32,33,34,35,8,10,29:return true}
+ return false
 }

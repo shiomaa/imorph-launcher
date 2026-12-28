@@ -18,9 +18,7 @@ var uiScale int
 var statusFont, headerLabel, linkHeading, buttonFont, primaryFont uintptr
 
 func currentExtra() int {
-	if gamePickerOpen {
-		return 125
-	}
+	if gamePickerOpen {return 0}
 	return panelExtra(settingsOpen, detailsOpen, linkOpen)+updateRowExtra()
 }
 func getClient(h uintptr) rect {
@@ -166,7 +164,7 @@ func setScaledFonts(scale int) {
 			runtime.KeepAlive(face)
 			return f
 		}
-		f := createFace("Segoe UI Variable Text")
+		f := createFace("Segoe UI")
 		if f != 0 {
 			dc, _, _ := user.NewProc("GetDC").Call(hwnd)
 			if dc != 0 {
@@ -175,7 +173,7 @@ func setScaledFonts(scale int) {
 				n, _, _ := gdi.NewProc("GetTextFaceW").Call(dc, 128, uintptr(unsafe.Pointer(&name[0])))
 				gdi.NewProc("SelectObject").Call(dc, old)
 				user.NewProc("ReleaseDC").Call(hwnd, dc)
-				if n != 0 && strings.HasPrefix(strings.ToLower(syscall.UTF16ToString(name[:])), "segoe ui variable") {
+				if n != 0 && strings.HasPrefix(strings.ToLower(syscall.UTF16ToString(name[:])), "segoe ui") {
 					return f
 				}
 			}
@@ -183,8 +181,8 @@ func setScaledFonts(scale int) {
 		}
 		return createFace("Segoe UI")
 	}
-	u, a, b := makeFont(16, 400), makeFont(22, 700), makeFont(28, 700)
-	c, d := makeFont(15, 600), makeFont(17, 600)
+	u, a, b := makeFont(15, 400), makeFont(20, 600), makeFont(25, 600)
+	c, d := makeFont(15, 500), makeFont(17, 600)
 	if u == 0 || a == 0 || b == 0 || c == 0 || d == 0 {
 		for _, f := range []uintptr{u, a, b, c, d} {
 			if f != 0 {
@@ -213,7 +211,7 @@ func setScaledFonts(scale int) {
 }
 
 func isStatusCardControl(h uintptr) bool {
-	return h != 0 && (h == statusLabel || h == foundLabel || h == gameCaption || h == morphCaption || h == gameStatusLabel || h == morphStatusLabel)
+	return h != 0 && (h == statusLabel || h == foundLabel || h == gameCaption || h == morphCaption || h == gameStatusLabel || h == morphStatusLabel || h==siteCaption || h==siteStatusLabel)
 }
 
 func buttonBackdrop(h uintptr) uintptr {
@@ -257,8 +255,16 @@ func paintLauncherSurface(dc uintptr) {
 		drawSurfaceText(dc,"iMorph",uiRect{nav.X+14,nav.Y+12,nav.W-24,32*l.scale/100},headingFont,rgb(231,231,242),0x8824)
 		drawSurfaceText(dc,"Beta "+launcherVersion,uiRect{nav.X+14,nav.Y+nav.H-34*l.scale/100,nav.W-24,22*l.scale/100},uiFont,rgb(156,152,174),0x8824)
 	}
-	if !settingsOpen && !gamePickerOpen {
-		fillSurface(dc,l.place(uiRect{20,190,604,310}),cardBrush,24*l.scale/100)
+	if !settingsOpen{
+		drawSurfaceText(dc,"WORLD OF WARCRAFT",l.place(uiRect{20,48,604,23}),uiFont,rgb(223,198,150),0x8824)
+		drawSurfaceText(dc,activeProfile.Label,l.place(uiRect{20,74,604,46}),statusFont,rgb(245,245,251),0x8824)
+	}
+	if gamePickerOpen{
+		height:=294
+		if editionPickerOpen{height=150}
+		fillSurface(dc,l.place(uiRect{20,196,604,height}),cardBrush,18*l.scale/100)
+	} else if !settingsOpen {
+		fillSurface(dc,l.place(uiRect{20,198,604,322}),cardBrush,24*l.scale/100)
 		line := l.place(uiRect{42,296,560,1})
 		dividerBrush := brush(rgb(57,55,73))
 		fillSurface(dc,line,dividerBrush,0)

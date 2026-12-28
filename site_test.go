@@ -33,3 +33,9 @@ func TestLatestMismatchWithoutBadge(t *testing.T) {
 		t.Fatalf("%+v %v", r, e)
 	}
 }
+
+func TestForeverCurrentAndHistory(t *testing.T){
+	s:=`<h5>Retail</h5><p>WoW 12.1.7.71586 · iMorph v1.5.395</p><h5>Forever</h5><p>WoW 1.60.1.71619&nbsp; · &nbsp;iMorph v1.5.395</p><h5>Classic Titan</h5><p>WoW 3.80.2.71312 · iMorph v1.5.339</p><h5>Forever</h5><p>WoW 1.60.1.71619 · iMorph v1.5.346</p>`
+	r,e:=parseSiteFor(s,"Forever")
+	if e!=nil||len(r)!=2||!hasGame(r,"1.60.1.71619")||bestRelease(r,"1.60.1.71619").Morph!="1.5.395"{t.Fatal(r,e)}
+}

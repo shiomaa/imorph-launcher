@@ -35,7 +35,9 @@ func viewFor(game, registeredGame, morph string, valid, allowed, siteOK, siteHas
 		return View{"Доступно обновление", "Установленная версия не подтверждена сайтом. Доступен подходящий архив.", "Скачать обновление", "site", "update", false, false, true}
 	}
 	if !siteOK {
-		return View{"Не удалось проверить версию", "Проверка сайта не завершена. Доступны повторная проверка и релизы в Discord.", "Повторить проверку", "refresh", "neutral", true, true, true}
+		title:="Совместимость не подтверждена"
+		if morph==""{title="iMorph не установлен"}else if registeredGame!=game{title="Версия iMorph устарела"}else if !valid{title="Требуется восстановление"}
+		return View{title,"Не удалось проверить сайт. Доступны повторная проверка, Discord и установка из файла.","Повторить проверку","refresh","neutral",true,true,true}
 	}
 	return View{"Ожидается обновление", "Совместимая версия не найдена на сайте. Релизы в Discord доступны отдельно.", "Проверить обновления", "refresh", "wait", false, true, true}
 }
@@ -48,4 +50,12 @@ func classifyGamePaths(paths []string, selected string, verified bool) gameRunVi
 	if len(paths)>1 { return gameRunView{fmt.Sprintf("Запущено: %d",len(paths)),"Запущено несколько клиентов",false} }
 	if selected=="" || !strings.EqualFold(filepath.Clean(paths[0]),filepath.Clean(selected)) { return gameRunView{"Другой клиент","Выбранный клиент не запущен",false} }
 	return gameRunView{"Запущен","Готов к запуску",true}
+}
+
+func localMorphState(game,registered,morph string,valid,allowed bool)string{
+ if morph==""{return "Не установлен"}
+ if game!=""&&registered!=game{return "Устарел"}
+ if !valid{return "Файлы не проверены"}
+ if allowed{return "Совместим"}
+ return "Не подтверждён"
 }

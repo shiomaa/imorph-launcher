@@ -46,13 +46,13 @@ func buttonIcon(h uintptr) string {
 		return "refresh"
 	case 2:
 		return "check"
-	case 3, 8, 10, 13, 17:
+	case 3, 8, 10, 13, 17,29:
 		return "link"
 	case 4, 9:
 		return "archive"
 	case 6:
 		return "folder"
-	case 7:
+	case 7,28:
 		return "chevron"
 	case 24:
 		return "download"

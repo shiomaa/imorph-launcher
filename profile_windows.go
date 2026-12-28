@@ -121,7 +121,8 @@ func updateProfileUI() {
 	updateGameIcon(activeProfile,gamePath)
 	requestArtwork(activeProfile.ID)
 	if profileBtn != 0 {
-		setButton(profileBtn, activeProfile.Label+" · "+activeEdition)
+		setButton(profileBtn, activeProfile.Label)
+		setButton(editionSelectBtn,activeEdition)
 	}
 	if gameSelectBtn != 0 {
 		setButton(gameSelectBtn, "Игра: "+activeProfile.Label)
@@ -131,7 +132,7 @@ func updateProfileUI() {
 		ed string
 	}{{editionBaseBtn, "Base"}, {editionNetBtn, "Net"}, {editionMenuBtn, "Menu"}} {
 		if x.h != 0 {
-			label := x.ed
+			label := map[string]string{"Base":"Base — стандартный","Net":"Net — сетевой вариант","Menu":"Menu — версия с меню"}[x.ed]
 			if x.ed == activeEdition {
 				label = "✓ " + label
 			}
@@ -143,15 +144,18 @@ func updateProfileUI() {
 	}
 }
 func gameMenu() {
-	if downloading || launcherBusy {
-		return
-	}
-	pickerFromSettings = settingsOpen
-	settingsOpen = false
-	detailsOpen = false
-	linkOpen = false
-	gamePickerOpen = true
+	if downloading||launcherBusy{return}
+	if gamePickerOpen&&!editionPickerOpen{goHome();return}
+	settingsOpen,detailsOpen,linkOpen=false,false,false
+	gamePickerOpen,editionPickerOpen=true,false
 	updateGameChoices()
+	applyPanels()
+}
+func editionMenu(){
+	if downloading||launcherBusy{return}
+	if gamePickerOpen&&editionPickerOpen{goHome();return}
+	settingsOpen,detailsOpen,linkOpen=false,false,false
+	gamePickerOpen,editionPickerOpen=true,true
 	applyPanels()
 }
 func updateGameChoices() {
@@ -179,8 +183,8 @@ func pickGame(i int) {
 	if ed == "" {
 		ed = "Base"
 	}
-	changeProfile(p, ed)
-	updateGameChoices()
+	goHome()
+	changeProfile(p,ed)
 	applyPanels()
 }
 func selectedChoice(h uintptr) bool {
@@ -200,7 +204,7 @@ func selectedChoice(h uintptr) bool {
 	}
 	return false
 }
-func chooseEdition(ed string) { changeProfile(activeProfile, ed) }
+func chooseEdition(ed string) {goHome();changeProfile(activeProfile,ed);applyPanels()}
 
 // The external runner does not accept a verified target path. Refuse ambiguous launches.
 // Only OS-reported executable paths are read; no game process is modified here.
