@@ -79,7 +79,7 @@ func TestLauncherUpdateTransfer(t *testing.T) {
 		w.Write(data)
 	}))
 	defer server.Close()
-	r = launcherRelease{"0.14", "windows-amd64", server.URL + "/setup", fmt.Sprintf("%x", sha256.Sum256(data)), int64(len(data)), now.Add(time.Hour).UTC().Format(time.RFC3339), "Test"}
+	r = launcherRelease{"99.0.0", "windows-amd64", server.URL + "/setup", fmt.Sprintf("%x", sha256.Sum256(data)), int64(len(data)), now.Add(time.Hour).UTC().Format(time.RFC3339), "Test"}
 	cfg := updateConfig{server.URL + "/manifest", base64.StdEncoding.EncodeToString(pub)}
 	got, e := fetchLauncherRelease(context.Background(), server.Client(), cfg, now)
 	if e != nil || got != r {
@@ -155,7 +155,7 @@ func TestLauncherProgressAndStall(t *testing.T){
 		for i:=0;i<len(data);i+=1000{w.Write(data[i:i+1000]);w.(http.Flusher).Flush()}
 	}))
 	defer server.Close()
-	r:=launcherRelease{Version:"0.14",Platform:"windows-amd64",URL:server.URL+"/ok",SHA256:fmt.Sprintf("%x",sha256.Sum256(data)),Size:int64(len(data))}
+	r:=launcherRelease{Version:"99.0.0",Platform:"windows-amd64",URL:server.URL+"/ok",SHA256:fmt.Sprintf("%x",sha256.Sum256(data)),Size:int64(len(data))}
 	var progress []int
 	if _,e:=downloadLauncherInstallerProgress(context.Background(),server.Client(),r,t.TempDir(),time.Second,func(p int){progress=append(progress,p)});e!=nil{t.Fatal(e)}
 	if len(progress)==0||progress[len(progress)-1]!=100{t.Fatal(progress)}

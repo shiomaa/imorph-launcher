@@ -683,7 +683,8 @@ func refreshMode(force bool) {
 	setButton(launchBtn, "Проверяем…")
 	textSet(statusLabel, "Проверка совместимости")
 	textSet(foundLabel, "Проверяем установленную игру и файлы iMorph.")
-	textSet(info,"Проверка выбранного профиля…")
+	lastDetails="Проверка выбранного профиля…"
+	textSet(info,lastDetails)
 	statusColor = rgb(166, 169, 193)
 	secondaryControls = nil
 	homeAlternatives = nil
@@ -1204,18 +1205,16 @@ var closeAfterLaunch bool
 func keepLabel() {
 	closeAfterLaunch=!load().KeepOpen
 	setButton(keepBtn,"Закрывать после запуска")
+	invalidate(keepBtn)
 }
 func syncAlternatives() {
 	home := !settingsOpen && !gamePickerOpen && !linkOpen
 	secondaryControls = nil
-	for _, h := range []uintptr{siteBtn, discordBtn, foundBtn, pasteBtn, reinstallBtn} {
-		showControl(h,false)
-	}
-	for _, h := range homeAlternatives {
-		if alternativesOpen {
-			secondaryControls = append(secondaryControls,h)
-			showControl(h,home)
-		}
+	if alternativesOpen&&home{secondaryControls=append(secondaryControls,homeAlternatives...)}
+	for _,h:=range []uintptr{siteBtn,discordBtn,foundBtn,pasteBtn,reinstallBtn}{
+		visible:=false
+		for _,c:=range secondaryControls{if h==c{visible=true;break}}
+		showControl(h,visible)
 	}
 	label := "Способы установки"
 	if alternativesOpen { label = "Способы установки  ▴" } else {label+="  ▾"}
