@@ -641,12 +641,18 @@ func child(cls, label string, x, y, w, h, id int, style uintptr) uintptr {
 	controlRects[v] = uiRect{x, y, w, h}
 	return v
 }
-func showControl(h uintptr, visible bool) {
-	how := uintptr(0)
-	if visible {
-		how = 5
+func showControl(h uintptr,visible bool){
+	if h==0{return}
+	style,_,_:=user.NewProc("GetWindowLongW").Call(h,uintptr(0xfffffff0))
+	if (style&0x10000000!=0)==visible{return}
+	if panelBatch{
+		flag:=uintptr(0x80)
+		if visible{flag=0x40}
+		user.NewProc("SetWindowPos").Call(h,0,0,0,0,0,0x1|0x2|0x4|0x8|0x10|flag)
+		return
 	}
-	user.NewProc("ShowWindow").Call(h, how)
+	how:=uintptr(0);if visible{how=5}
+	user.NewProc("ShowWindow").Call(h,how)
 }
 type refreshResult struct {
 	s State
@@ -787,6 +793,11 @@ func finishRefresh(){
 				v.Button = "Скачать и восстановить"
 			}
 			v.Body = "Совместимый архив будет проверен перед установкой."
+		} else {
+			v.Action="manualLink"
+			v.Button="Установить по ссылке MEGA"
+			v.Body="Версия найдена, но ссылка выбранного варианта не распознана."
+			v.Site=true
 		}
 	}
 	if e!=nil&&g!=""&&v.Action=="refresh"{
@@ -1110,7 +1121,7 @@ func useZip(path string) {
 		message("Архив не соответствует установленной сборке WoW.", 0x10)
 		return
 	}
-	r, e := latest()
+	r, _, _, e := cachedLatestFor(activeProfile,activeEdition,false)
 	if e == nil && published(r, p.Game, p.Morph) {
 		p.Source = "website"
 	} else {
@@ -1214,13 +1225,13 @@ func syncAlternatives() {
 	if alternativesOpen { label = "Скрыть способы" }
 	setButton(alternateBtn,label)
 	showControl(alternateBtn,home && len(homeAlternatives)>0)
-	arrange()
+	if !panelBatch{arrange()}
 }
 
 func reinstallFromSite() {
 	if downloading || launcherBusy || refreshing { return }
 	if reinstallLink=="" {
-		browse()
+		pasteDownload()
 		return
 	}
 	// The existing archive installer independently verifies compatibility and
@@ -1238,6 +1249,8 @@ func goHome() {
 
 func applyPanels() {
 	beginPageTransition()
+	beginPanelBatch()
+	defer endPanelBatch()
 	home := !settingsOpen && !gamePickerOpen
 	for _, h := range []uintptr{statusLabel, foundLabel, launchBtn, detailsBtn, gameStatusLabel, morphStatusLabel, gameCaption, morphCaption,siteCaption,siteStatusLabel,guideBtn} {
 		showControl(h, home)
@@ -1372,8 +1385,8 @@ func primary() {
 		if foundPath != "" {
 			useZip(foundPath)
 		}
-	case "site":
-		browse()
+	case "site", "manualLink":
+		pasteDownload()
 	case "download":
 		startDownload(downloadLink, downloadGame, downloadMorph)
 	}
@@ -1782,7 +1795,7 @@ func main() {
 	}
 	dpi := windowDPI(0)
 	ow, oh := outerSize(defaultClientWidth*dpi/96, baseClientHeight*dpi/96)
-	hwnd, _, _ = create.Call(0, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)), windowStyle, 0x80000000, 0x80000000, uintptr(ow), uintptr(oh), 0, 0, instance, 0)
+	hwnd, _, _ = create.Call(0x02000000, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)), windowStyle, 0x80000000, 0x80000000, uintptr(ow), uintptr(oh), 0, 0, instance, 0)
 	runtime.KeepAlive(class)
 	runtime.KeepAlive(title)
 	runtime.KeepAlive(iconPath)

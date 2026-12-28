@@ -101,5 +101,5 @@ func pageSlideOffset(distance,elapsed,duration int)int{
 	if distance<=0||duration<=0||elapsed>=duration{return 0}
 	if elapsed<=0{return distance}
 	remaining:=float64(duration-elapsed)/float64(duration)
-	return int(float64(distance)*remaining*remaining+0.5)
+	return int(float64(distance)*remaining*remaining*remaining+0.5)
 }

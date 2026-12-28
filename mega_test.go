@@ -155,9 +155,22 @@ func TestSiteBaseLinks(t *testing.T) {
 	a := `<h5>Retail</h5><p>WoW ` + fixtureGame + ` · iMorph v` + fixtureMorph + `</p>`
 	link := `<a href="` + fixtureLink + `">Base</a>`
 	classic := `<h5>Classic</h5><p>WoW 5.5.4.71317 · iMorph v1.5.353</p>`
-	for _, v := range []struct{ p, w string }{{a + link + classic + link, fixtureLink}, {a + classic + link, ""}, {a + link + link, ""}, {strings.Replace(a, "Retail", "Retail Outdated", 1) + link, ""}, {a + `<a href="` + fixtureLink + `">Menu</a>`, ""}, {a + `<!--` + link + `-->`, ""}, {a + link + a + link, ""}} {
+	for _, v := range []struct{ p, w string }{{a + link + classic + link, fixtureLink}, {a + classic + link, ""}, {a + link + link, ""}, {strings.Replace(a, "Retail", "Retail Outdated", 1) + link, ""}, {a + `<a href="` + fixtureLink + `">Menu</a>`, ""}, {a + `<!--` + link + `-->`, ""}, {a + link + a + link, fixtureLink}} {
 		if got := siteBaseLink(v.p, fixtureGame, fixtureMorph); got != v.w {
 			t.Fatalf("got %q expected %q", got, v.w)
 		}
+	}
+}
+
+func TestCurrentEditionLinksBeforeHistory(t *testing.T) {
+	card:=`<h5>Retail</h5><p>WoW `+fixtureGame+` · iMorph v`+fixtureMorph+`</p>`
+	start:=strings.Index(fixtureLink,"/file/")+len("/file/")
+	other:=fixtureLink[:start]+"ABCDEFGH"+fixtureLink[start+8:]
+	anchor:=func(ed,link string)string{return `<a href="`+link+`">`+ed+`</a>`}
+	for _,ed:=range []string{"Base","Net","Menu"}{
+		page:=card+anchor(ed,fixtureLink)+card+anchor(ed,other)
+		if got:=siteEditionLink(page,"Retail",ed,fixtureGame,fixtureMorph);got!=fixtureLink{t.Fatal(ed,got)}
+		if got:=siteEditionLink(card+anchor(ed,fixtureLink)+anchor(ed,other),"Retail",ed,fixtureGame,fixtureMorph);got!=""{t.Fatal("ambiguous card",ed)}
+		if got:=siteEditionLink(card+anchor("wrong",fixtureLink)+card+anchor(ed,other),"Retail",ed,fixtureGame,fixtureMorph);got!=""{t.Fatal("unexpected fallback to history",ed)}
 	}
 }
