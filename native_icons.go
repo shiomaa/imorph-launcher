@@ -61,7 +61,7 @@ func buttonIcon(h uintptr) string {
 	case 25:
 		return "download"
 	case 26:
-		return ""
+		return "archive"
 	case 27:
 		return "home"
 	case 12,36:

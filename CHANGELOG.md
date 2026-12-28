@@ -1,3 +1,8 @@
+## 0.14.1 — Installation dialog
+
+- Replace the home disclosure and inline installation band with a dedicated dark native modal, descriptive action rows and explicit close action. No duplicate automatic action when the primary button already downloads.
+- Keep the fixed window, artwork, settings, and existing archive validation. The installer choices never initiate a download merely by opening or closing the dialog.
+
 ## 0.14.0 — Compact UI polish
 
 - Fixed 900×560 outer window at 100% DPI; scale to monitor DPI and constrain to the work area. No maximize or manual resizing.

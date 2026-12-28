@@ -16,11 +16,14 @@ var modalResult uintptr
 var modalTone uintptr
 var modalClassReady bool
 var modalDiscordChoice bool
+type modalChoice struct { ID uintptr; Title, Description, Icon string }
+var modalChoices map[uintptr]modalChoice
+var modalOrder []uintptr
 
 func modalProc(h, m, w, l uintptr) uintptr {
 	switch m {
 	case 0x10: // closing a confirmation never confirms it
-		if modalDiscordChoice {modalResult=0} else if modalNo != 0 {
+		if modalDiscordChoice||len(modalChoices)>0 {modalResult=0} else if modalNo != 0 {
 			modalResult = 7
 		} else {
 			modalResult = 1
@@ -31,6 +34,7 @@ func modalProc(h, m, w, l uintptr) uintptr {
 		modalWindow = 0
 		return 0
 	case 0x111:
+		if choice,ok:=modalChoices[l];ok&&w>>16==0{modalResult=choice.ID;user.NewProc("DestroyWindow").Call(h);return 0}
 		if w>>16 == 0 && (l == modalYes || l == modalNo) && l != 0 {
 			if l == modalNo {
 				modalResult = 7
@@ -56,11 +60,12 @@ func modalProc(h, m, w, l uintptr) uintptr {
 			return 0
 		}
 		d := (*drawItem)(unsafe.Pointer(l))
-		if d.Hwnd != modalYes && d.Hwnd != modalNo {
+		choice,isChoice:=modalChoices[d.Hwnd]
+		if !isChoice&&d.Hwnd != modalYes && d.Hwnd != modalNo {
 			break
 		}
 		fill := rgb(100, 62, 174)
-		if d.Hwnd == modalNo {
+		if d.Hwnd == modalNo||isChoice||len(modalChoices)>0 {
 			fill = rgb(43, 42, 63)
 		}
 		if d.State&1 != 0 {
@@ -69,6 +74,15 @@ func modalProc(h, m, w, l uintptr) uintptr {
 		width, height := d.Rect.Right-d.Rect.Left, d.Rect.Bottom-d.Rect.Top
 		focus := d.State&0x10 != 0
 		blitPixels(d.DC, d.Rect.Left, d.Rect.Top, width, height, roundedPixels(int(width), int(height), float64(height)/4, dibColor(rgb(24, 24, 36)), dibColor(fill), dibColor(rgb(190, 180, 230)), focus))
+		if isChoice{
+			u:=func(n int)int{return max(1,n*int(height)/64)}
+			x,y:=int(d.Rect.Left),int(d.Rect.Top)
+			drawNativeIcon(d.DC,choice.Icon,int32(x+u(13)),int32(y+u(20)),int32(u(24)),rgb(190,170,230),fill)
+			drawSurfaceText(d.DC,choice.Title,uiRect{x+u(49),y+u(6),int(width)-u(87),u(25)},modalButtonFont,rgb(242,240,249),0x8824)
+			drawSurfaceText(d.DC,choice.Description,uiRect{x+u(49),y+u(31),int(width)-u(87),u(25)},modalFont,rgb(176,174,194),0x8824)
+			drawSurfaceText(d.DC,"›",uiRect{x+int(width)-u(31),y,u(20),int(height)},modalButtonFont,rgb(176,174,194),0x825)
+			return 1
+		}
 		var buf [128]uint16
 		user.NewProc("GetWindowTextW").Call(d.Hwnd, uintptr(unsafe.Pointer(&buf[0])), 128)
 		old, _, _ := gdi.NewProc("SelectObject").Call(d.DC, modalButtonFont)
@@ -102,7 +116,7 @@ func modalChild(h uintptr, cls, label string, x, y, w, height, id int, style, fo
 	return v
 }
 
-func showStyledMessage(s string, flags uintptr) (uintptr, bool) {
+func showStyledMessage(s string, flags uintptr, choices ...modalChoice) (uintptr, bool) {
 	if hwnd == 0 || modalWindow != 0 || backgroundBrush == 0 {
 		return 0, false
 	}
@@ -121,7 +135,7 @@ func showStyledMessage(s string, flags uintptr) (uintptr, bool) {
 	}
 	confirm := flags&15 == 4
 	modalDiscordChoice=flags&0x2000!=0
-	defer func(){modalDiscordChoice=false}()
+	defer func(){modalDiscordChoice=false;modalChoices=nil;modalOrder=nil}()
 	title, positive, negative := "iMorph Launcher", "Понятно", "Отмена"
 	modalTone = rgb(147, 181, 255)
 	switch flags & 0xf0 {
@@ -150,6 +164,7 @@ func showStyledMessage(s string, flags uintptr) (uintptr, bool) {
 		}
 	}
 	if modalDiscordChoice {title,positive,negative="Discord","Открыть релизы","Изменить канал"}
+	if len(choices)>0{title,positive="Установка iMorph","Закрыть";confirm=false}
 	scale := max(100, min(175, uiScale))
 	px := func(n int) int { return n * scale / 100 }
 	modalFont, modalHeadingFont, modalButtonFont = makeModalFont(px(16), 400), makeModalFont(px(23), 700), makeModalFont(px(16), 600)
@@ -169,6 +184,7 @@ func showStyledMessage(s string, flags uintptr) (uintptr, bool) {
 		return 0, false
 	}
 	workW, workH := int(mi.Work.Right-mi.Work.Left), int(mi.Work.Bottom-mi.Work.Top)
+	if len(choices)>0{scale=min(scale,max(55,(workH-60)*100/(160+76*len(choices))))}
 	width := min(px(560), workW-40)
 	margin := px(24)
 	if width < 200 {
@@ -192,7 +208,9 @@ func showStyledMessage(s string, flags uintptr) (uintptr, bool) {
 	naturalH := max(px(44), measure(s, modalFont)+px(10))
 	maxBody := max(px(48), workH-px(175)-titleH)
 	bodyH := min(naturalH, maxBody)
-	height := margin + titleH + px(10) + bodyH + px(16) + px(42) + margin
+	choiceHeight:=0
+	if len(choices)>0{choiceHeight=len(choices)*px(74)}
+	height := margin + titleH + px(10) + bodyH + px(16) + choiceHeight + px(42) + margin
 	const style = 0x80C80000 // owned popup, caption and system menu
 	r := rect{Right: int32(width), Bottom: int32(height)}
 	user.NewProc("AdjustWindowRectEx").Call(uintptr(unsafe.Pointer(&r)), style, 0, 1)
@@ -224,6 +242,14 @@ func showStyledMessage(s string, flags uintptr) (uintptr, bool) {
 		modalBody = modalChild(h, "STATIC", s, margin, bodyY, width-2*margin, bodyH, 0, 0x80, modalFont)
 	}
 	by := bodyY + bodyH + px(16)
+	if len(choices)>0{
+		modalChoices=make(map[uintptr]modalChoice)
+		for _,choice:=range choices{
+			btn:=modalChild(h,"BUTTON",choice.Title,margin,by,width-2*margin,px(64),int(choice.ID),0x1000b,modalButtonFont)
+			if btn==0{user.NewProc("DestroyWindow").Call(h);return 0,false}
+			modalChoices[btn]=choice;modalOrder=append(modalOrder,btn);by+=px(74)
+		}
+	}
 	bw := (width - 2*margin - px(10)) / 2
 	modalYes = modalChild(h, "BUTTON", positive, width-margin-bw, by, bw, px(42), 101, 0x1000b, modalButtonFont)
 	modalNo = 0
@@ -235,6 +261,7 @@ func showStyledMessage(s string, flags uintptr) (uintptr, bool) {
 		return 0, false
 	}
 	modalResult = 1
+	if len(choices)>0{modalOrder=append(modalOrder,modalYes)}
 	if confirm {
 		modalResult = 7
 	}
@@ -263,6 +290,12 @@ func showStyledMessage(s string, flags uintptr) (uintptr, bool) {
 				user.NewProc("SendMessageW").Call(h, 0x10, 0, 0)
 				continue
 			}
+			if m.W==9&&len(modalOrder)>0{
+				f,_,_:=user.NewProc("GetFocus").Call();idx:=0
+				for i,button:=range modalOrder{if f==button{idx=i;break}}
+				step:=1;if state,_,_:=user.NewProc("GetKeyState").Call(0x10);state&0x8000!=0{step=-1}
+				user.NewProc("SetFocus").Call(modalOrder[(idx+step+len(modalOrder))%len(modalOrder)]);continue
+			}
 			if m.W == 9 && confirm {
 				f, _, _ := user.NewProc("GetFocus").Call()
 				if f == modalYes {
@@ -274,7 +307,7 @@ func showStyledMessage(s string, flags uintptr) (uintptr, bool) {
 			}
 			if m.W == 13 {
 				f, _, _ := user.NewProc("GetFocus").Call()
-				if f != modalYes && f != modalNo {
+				if _,ok:=modalChoices[f];!ok&&f != modalYes && f != modalNo {
 					f = focus
 				}
 				send.Call(f, 0xf5, 0, 0)

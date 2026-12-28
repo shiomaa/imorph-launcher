@@ -270,13 +270,7 @@ func paintLauncherSurface(dc uintptr) {
 		fillSurface(dc,l.place(uiRect{20,49,604,298}),cardBrush,18*l.scale/100)
 	} else if !settingsOpen {
 		fillSurface(dc,l.place(uiRect{20,198,604,322}),cardBrush,24*l.scale/100)
-		if alternativesOpen&&len(secondaryControls)>0{
-			accent:=brush(rgb(74,52,108))
-			fillSurface(dc,l.place(uiRect{42,469,256,7}),accent,0)
-			fillSurface(dc,l.place(uiRect{32,473,580,44}),accent,12*l.scale/100)
-			fillSurface(dc,l.place(uiRect{34,475,576,40}),navBrush,10*l.scale/100)
-			gdi.NewProc("DeleteObject").Call(accent)
-		}
+
 		line := l.place(uiRect{42,296,560,1})
 		dividerBrush := brush(rgb(57,55,73))
 		fillSurface(dc,line,dividerBrush,0)

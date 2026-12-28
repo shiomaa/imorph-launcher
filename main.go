@@ -689,7 +689,7 @@ func refreshMode(force bool) {
 	secondaryControls = nil
 	homeAlternatives = nil
 	alternativesOpen = false
-	setButton(alternateBtn, "Другие способы установки")
+	setButton(alternateBtn, "Установка iMorph")
 	textSet(morphStatusLabel, "Проверка…")
 	textSet(siteStatusLabel,"Проверка…")
 	siteValueColor=rgb(166,169,193)
@@ -697,7 +697,7 @@ func refreshMode(force bool) {
 	for _, h := range []uintptr{siteBtn, discordBtn, foundBtn, pasteBtn, reinstallBtn} {
 		showControl(h, false)
 	}
-	showControl(alternateBtn,false)
+	enable.Call(alternateBtn,0)
 	if already{return}
 	window:=hwnd
 	profile,edition,game,dir,state:=activeProfile,activeEdition,gamePath,install,statePath
@@ -1209,18 +1209,38 @@ func keepLabel() {
 }
 func syncAlternatives() {
 	home := !settingsOpen && !gamePickerOpen && !linkOpen
-	secondaryControls = nil
-	if alternativesOpen&&home{secondaryControls=append(secondaryControls,homeAlternatives...)}
-	for _,h:=range []uintptr{siteBtn,discordBtn,foundBtn,pasteBtn,reinstallBtn}{
-		visible:=false
-		for _,c:=range secondaryControls{if h==c{visible=true;break}}
-		showControl(h,visible)
-	}
-	label := "Способы установки"
-	if alternativesOpen { label = "Способы установки  ▴" } else {label+="  ▾"}
-	setButton(alternateBtn,label)
-	showControl(alternateBtn,home && len(homeAlternatives)>0)
+	secondaryControls=nil
+	alternativesOpen=false
+	for _,h:=range []uintptr{siteBtn,discordBtn,foundBtn,pasteBtn,reinstallBtn}{showControl(h,false)}
+	setButton(alternateBtn,"Установка iMorph")
+	showControl(alternateBtn,home)
+	enable.Call(alternateBtn,1)
 	if !panelBatch{arrange()}
+}
+func showInstallationChoices(){
+	if downloading||launcherBusy||refreshing{return}
+	choices:=[]modalChoice{}
+	// Do not duplicate the main automatic action. Offer reinstall if it
+	// can actually be performed; expose external sources explicitly.
+	if reinstallLink!=""&&currentAction!="download"{
+		choices=append(choices,modalChoice{201,"Переустановка с сайта","Повторная загрузка совместимой версии.", "download"})
+	}
+	choices=append(choices,
+		modalChoice{202,"По ссылке MEGA","Установка по ссылке из официального релиза.","link"},
+		modalChoice{203,"Из ZIP-архива","Установка ранее скачанного файла.","archive"})
+	for _,h:=range homeAlternatives{
+		if h==discordBtn{choices=append(choices,modalChoice{204,"Релизы в Discord","Открыть канал с версиями iMorph.","link"});break}
+		if h==siteBtn{choices=append(choices,modalChoice{205,"Сайт загрузок","Открыть страницу релизов в браузере.","link"});break}
+	}
+	selected,ok:=showStyledMessage(activeProfile.Label+" · "+activeEdition,0x40,choices...)
+	if !ok{message("Не удалось открыть окно установки.",0x30);return}
+	switch selected{
+	case 201:reinstallFromSite()
+	case 202:pasteDownload()
+	case 203:useZip("")
+	case 204:openDiscord()
+	case 205:browse()
+	}
 }
 
 func reinstallFromSite() {
@@ -1568,8 +1588,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 		case 25:
 			reinstallFromSite()
 		case 26:
-			alternativesOpen = !alternativesOpen
-			applyPanels()
+			showInstallationChoices()
 		case 27:
 			goHome()
 		case 30, 31, 32, 33, 34, 35:
@@ -1771,7 +1790,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.14.0")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.14.1")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))
@@ -1815,9 +1834,9 @@ func main() {
 	siteCaption=child("STATIC","Источник обновлений",42,356,250,22,0,0)
 	siteStatusLabel=child("STATIC","Проверка…",300,356,302,22,0,2)
 	launchBtn = child("BUTTON", "Проверка…", 40, 384, 564, 46, 5, 0x1000B)
-		alternateBtn = child("BUTTON", "Установка iMorph",40,439,260,32,26,0x1000B)
-	detailsBtn = child("BUTTON","Подробнее",310,439,145,32,14,0x1000B)
-	guideBtn = child("BUTTON","Памятка",465,439,139,32,38,0x1000B)
+		alternateBtn = child("BUTTON", "Установка iMorph",40,463,244,36,26,0x1000B)
+	detailsBtn = child("BUTTON","Подробнее",294,463,150,36,14,0x1000B)
+	guideBtn = child("BUTTON","Памятка",454,463,150,36,38,0x1000B)
 	siteBtn = child("BUTTON", "Сайт загрузок", 20, 478, 180, 34, 3, 0x1000B)
 	discordBtn = child("BUTTON", "Релизы в Discord", 218, 478, 180, 34, 8, 0x1000B)
 	foundBtn = child("BUTTON", "Из ZIP-архива", 416, 478, 180, 34, 9, 0x1000B)
