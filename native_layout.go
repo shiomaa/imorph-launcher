@@ -4,6 +4,7 @@ package main
 
 import (
 	"runtime"
+	"time"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -83,6 +84,7 @@ func arrange() {
 	}
 	shell := makeShellLayout(int(r.Right), int(r.Bottom), currentExtra(), windowDPI(hwnd))
 	l := shell.content
+	l.y+=pageOffset(l,int(r.Bottom))
 	setScaledFonts(l.scale)
 	for h, base := range controlRects {
 		if h == siteBtn || h == discordBtn || h == foundBtn || h == pasteBtn || h == reinstallBtn || h == homeBtn || h == settingsBtn {
@@ -96,7 +98,7 @@ func arrange() {
 	for i, h := range secondaryControls {
 		positionControl(h, l.secondary(i, len(secondaryControls)))
 	}
-	if linkEdit != 0 {
+	if linkEdit != 0 && !pageMotionActive {
 		margin := uintptr(12 * l.scale / 100)
 		send.Call(linkEdit, 0x00D3, 3, margin|(margin<<16))
 		base := controlRects[linkEdit]
@@ -261,6 +263,7 @@ func paintLauncherSurface(dc uintptr) {
 		drawSurfaceText(dc,"iMorph",uiRect{nav.X+14,nav.Y+12,nav.W-24,32*l.scale/100},headingFont,rgb(231,231,242),0x8824)
 		drawSurfaceText(dc,"Beta "+launcherVersion,uiRect{nav.X+14,nav.Y+nav.H-34*l.scale/100,nav.W-24,22*l.scale/100},uiFont,rgb(156,152,174),0x8824)
 	}
+	l.y+=pageOffset(l,int(r.Bottom))
 	if !settingsOpen{
 		drawSurfaceText(dc,"WORLD OF WARCRAFT",l.place(uiRect{20,48,604,23}),uiFont,rgb(223,198,150),0x8824)
 		drawSurfaceText(dc,expansionTitle(activeProfile.ID),l.place(uiRect{20,74,604,46}),expansionFont,rgb(245,245,251),0x8824)
@@ -286,4 +289,39 @@ func isLinkPanelControl(h uintptr) bool {
 }
 func updateRowExtra() int {
 	return 0
+}
+
+var pageMotionActive bool
+var pageMotionStart time.Time
+var previousPage string
+const pageMotionDuration = 140
+func currentPageKey()string{
+	if settingsOpen{return "settings"}
+	if gamePickerOpen{if editionPickerOpen{return "variant"};return "game"}
+	if linkOpen{return "link"}
+	if detailsOpen{return "details"}
+	return "home"
+}
+func beginPageTransition(){
+	key:=currentPageKey()
+	old:=previousPage
+	previousPage=key
+	if old==key||old==""||!layoutReady||!progressMotionAllowed(){return}
+	if minimized,_,_:=user.NewProc("IsIconic").Call(hwnd);minimized!=0{return}
+	pageMotionStart=time.Now()
+	pageMotionActive=true
+	if t,_,_:=user.NewProc("SetTimer").Call(hwnd,45,16,0);t==0{pageMotionActive=false}
+}
+func pageOffset(l uiLayout,height int)int{
+	if !pageMotionActive{return 0}
+	available:=max(0,height-l.y-(baseClientHeight+currentExtra())*l.scale/100)
+	distance:=min(available,max(1,8*l.scale/100))
+	return pageSlideOffset(distance,int(time.Since(pageMotionStart)/time.Millisecond),pageMotionDuration)
+}
+func tickPageTransition(){
+	if minimized,_,_:=user.NewProc("IsIconic").Call(hwnd);minimized!=0||time.Since(pageMotionStart)>=pageMotionDuration*time.Millisecond{
+		pageMotionActive=false
+		user.NewProc("KillTimer").Call(hwnd,45)
+	}
+	arrange()
 }

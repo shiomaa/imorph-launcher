@@ -1,4 +1,4 @@
-// Windows x64 setup for the iMorph Launcher Beta 0.13.9.
+// Windows x64 setup for the iMorph Launcher Beta 0.13.10.
 package main
 
 import (
@@ -102,7 +102,7 @@ func installFiles(dir string) error {
 		return e
 	}
 	if fmt.Sprintf("%x", sha256.Sum256(installed)) != expected {
-		return fmt.Errorf("Проверка установленного Beta 0.13.9 не пройдена")
+		return fmt.Errorf("Проверка установленного Beta 0.13.10 не пройдена")
 	}
 	return nil
 }
@@ -243,7 +243,7 @@ func render() {
 	switch page {
 	case 0:
 		set(header, "Установка iMorph Launcher")
-		set(body, "Добро пожаловать в мастер установки Beta 0.13.9.\r\n\r\nМастер установит лаунчер в выбранную папку.\r\nСуществующие настройки и файлы iMorph останутся в C:\\GamingTools.\r\n\r\nПеред продолжением закройте старый лаунчер.")
+		set(body, "Добро пожаловать в мастер установки Beta 0.13.10.\r\n\r\nМастер установит лаунчер в выбранную папку.\r\nСуществующие настройки и файлы iMorph останутся в C:\\GamingTools.\r\n\r\nПеред продолжением закройте старый лаунчер.")
 		set(next, "Далее >")
 		set(foot, "Шаг 1 из 3  ·  Windows x64")
 	case 1:
@@ -253,7 +253,7 @@ func render() {
 		set(foot, "Шаг 2 из 3  ·  Выберите папку и ярлыки")
 	case 2:
 		set(header, "Установка завершена")
-		set(body, "iMorph Launcher Beta 0.13.9 установлен.\r\n\r\nПапка программы: "+selectedDir+"\r\nДанные и настройки: C:\\GamingTools\r\n\r\nЗапустите лаунчер с нового ярлыка или из папки установки.")
+		set(body, "iMorph Launcher Beta 0.13.10 установлен.\r\n\r\nПапка программы: "+selectedDir+"\r\nДанные и настройки: C:\\GamingTools\r\n\r\nЗапустите лаунчер с нового ярлыка или из папки установки.")
 		set(next, "Готово")
 		set(foot, "Шаг 3 из 3  ·  Готово")
 		enable(cancel, false)
@@ -353,7 +353,7 @@ type msg struct {
 }
 
 func selfUpdateMode(args []string) error {
-	if len(args) != 3 || args[2] != "0.13.9" {
+	if len(args) != 3 || args[2] != "0.13.10" {
 		return fmt.Errorf("Неверная версия или параметры самообновления")
 	}
 	dir, e := validateDir(args[0])

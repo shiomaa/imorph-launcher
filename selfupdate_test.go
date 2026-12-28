@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"errors"
 	"strings"
 	"context"
@@ -168,4 +169,9 @@ func TestLauncherProgressAndStall(t *testing.T){
 	dir=t.TempDir()
 	if _,e:=downloadLauncherInstallerProgress(ctx,server.Client(),r,dir,time.Second,func(int){cancel()});!errors.Is(e,context.Canceled){t.Fatal(e)}
 	if _,e:=os.Stat(filepath.Join(dir,"launcher-setup.exe"));!os.IsNotExist(e){t.Fatal("cancelled file remains")}
+}
+
+func TestRetryableUpdateErrors(t *testing.T){
+	for _,e:=range []error{errInstallerIdle,context.DeadlineExceeded,io.ErrUnexpectedEOF,updateStatusError(503),updateStatusError(429)}{if !retryableUpdateError(e){t.Fatal(e)}}
+	for _,e:=range []error{nil,context.Canceled,updateStatusError(403),updateStatusError(404),errors.New("SHA-256 mismatch")}{if retryableUpdateError(e){t.Fatal(e)}}
 }

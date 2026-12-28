@@ -907,30 +907,12 @@ func openDiscord() {
 		message("Не удалось открыть Discord. Проверь браузер или настройки канала.", 0x10)
 	}
 }
-func discordMenu() {
-	menu, _, _ := user.NewProc("CreatePopupMenu").Call()
-	if menu == 0 {
-		message("Не удалось открыть меню Discord.", 0x10)
-		return
-	}
-	defer user.NewProc("DestroyMenu").Call(menu)
-	appendItem := func(id uintptr, label string) {
-		p, _ := syscall.UTF16PtrFromString(label)
-		user.NewProc("AppendMenuW").Call(menu, 0, id, uintptr(unsafe.Pointer(p)))
-		runtime.KeepAlive(p)
-	}
-	appendItem(1, "Открыть релизы Discord")
-	appendItem(2, "Привязать или изменить канал")
-	var pos struct{ X, Y int32 }
-	user.NewProc("GetCursorPos").Call(uintptr(unsafe.Pointer(&pos)))
-	choice, _, _ := user.NewProc("TrackPopupMenu").Call(menu, 0x100|0x80|0x2, uintptr(pos.X), uintptr(pos.Y), 0, hwnd, 0)
-	switch choice {
-	case 1:
-		openDiscord()
-	case 2:
-		setDiscordChannel()
-	}
+func discordMenu(){
+	choice,ok:=showStyledMessage("Релизы iMorph и привязка канала обновлений.",0x2044)
+	if !ok{message("Не удалось открыть меню Discord.",0x30);return}
+	switch choice{case 6:openDiscord();case 7:setDiscordChannel()}
 }
+
 func showAudit() {
 	p := auditPath
 	f, err := os.Open(p)
@@ -1255,6 +1237,7 @@ func goHome() {
 }
 
 func applyPanels() {
+	beginPageTransition()
 	home := !settingsOpen && !gamePickerOpen
 	for _, h := range []uintptr{statusLabel, foundLabel, launchBtn, detailsBtn, gameStatusLabel, morphStatusLabel, gameCaption, morphCaption,siteCaption,siteStatusLabel,guideBtn} {
 		showControl(h, home)
@@ -1424,6 +1407,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 		return 0
 	case 0x113: // WM_TIMER: local status and short progress interpolation.
 		if w==44{tickProgressAnimation();return 0}
+		if w==45{tickPageTransition();return 0}
 		if w == 42 && !downloading && !launcherBusy && modalWindow == 0 && !settingsOpen && !gamePickerOpen {
 			if minimized, _, _ := user.NewProc("IsIconic").Call(hwnd); minimized == 0 {pollGameIndicator(false)}
 		}
@@ -1439,6 +1423,9 @@ func wnd(h, m, w, l uintptr) uintptr {
 		return 0
 	case 0x8013:
 		finishArtwork()
+		return 0
+	case 0x8015:
+		if launcherPhase=="download"{launcherPercent=0;launcherTween=progressTween{};setButton(selfUpdateBtn,"Повторное скачивание · 0% · Отмена");textSet(launcherUpdateStatus,"Соединение прервалось · повторная попытка")}
 		return 0
 	case 0x8014:
 		launcherProgress(int(w))
@@ -1591,7 +1578,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 		case 9:
 			useZip("")
 		case 10:
-			openDiscord()
+			discordMenu()
 		case 11:
 			toggleSettings()
 		case 12:
@@ -1738,6 +1725,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 		}
 	case 2:
 		user.NewProc("KillTimer").Call(hwnd,42)
+		user.NewProc("KillTimer").Call(hwnd,45)
 		user.NewProc("KillTimer").Call(hwnd,44)
 		releaseGameIcons()
 		user.NewProc("PostQuitMessage").Call(0)
@@ -1777,7 +1765,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.9")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.10")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))
@@ -1843,8 +1831,7 @@ func main() {
 	settingsControls=append(settingsControls,behaviorSection,keepBtn,artworkToggleBtn,artworkImportBtn,serviceSection,
 		settingChild("BUTTON","Расположение игры",g1.Rows[0],6,0x1000B),
 		settingChild("BUTTON","История обновлений",g1.Rows[1],16,0x1000B),
-		settingChild("BUTTON","Открыть Discord",g1.Rows[2],10,0x1000B),
-		settingChild("BUTTON","Изменить канал Discord",g1.Rows[3],29,0x1000B))
+		settingChild("BUTTON","Discord",g1.Rows[2],10,0x1000B))
 	artworkLabel()
 	launcherUpdateHeading=settingChild("STATIC","Обновления лаунчера",g2.Heading,0,0)
 	launcherUpdateStatus=settingChild("STATIC","Установлена версия "+launcherVersion+" · проверка…",g2.Rows[0],0,0)

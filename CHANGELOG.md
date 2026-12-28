@@ -8,6 +8,12 @@
 - Update hosting and production signing configuration not yet provisioned.
 - Full Windows self-update testing pending.
 
+## 0.13.10 — Navigation polish and updater recovery
+
+- Short native page entrance transitions on Home, Settings, game, variant and expanded panels, respecting Windows animation settings. No continuous animation timer.
+- Restore one Discord settings button with a dark native action chooser; closing it performs neither action.
+- Retry transient update download failures once, increase bounded transfer timeouts, show the failed update stage and preserve SHA-256 and size verification.
+
 ## 0.13.9 — Reference and motion polish
 
 - Offline equipment-slot quick reference on the main screen. No commands are sent to WoW.

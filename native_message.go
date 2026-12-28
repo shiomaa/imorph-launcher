@@ -15,11 +15,12 @@ var modalFont, modalHeadingFont, modalButtonFont uintptr
 var modalResult uintptr
 var modalTone uintptr
 var modalClassReady bool
+var modalDiscordChoice bool
 
 func modalProc(h, m, w, l uintptr) uintptr {
 	switch m {
 	case 0x10: // closing a confirmation never confirms it
-		if modalNo != 0 {
+		if modalDiscordChoice {modalResult=0} else if modalNo != 0 {
 			modalResult = 7
 		} else {
 			modalResult = 1
@@ -119,6 +120,8 @@ func showStyledMessage(s string, flags uintptr) (uintptr, bool) {
 		modalClassReady = true
 	}
 	confirm := flags&15 == 4
+	modalDiscordChoice=flags&0x2000!=0
+	defer func(){modalDiscordChoice=false}()
 	title, positive, negative := "iMorph Launcher", "Понятно", "Отмена"
 	modalTone = rgb(147, 181, 255)
 	switch flags & 0xf0 {
@@ -146,6 +149,7 @@ func showStyledMessage(s string, flags uintptr) (uintptr, bool) {
 			positive = "Восстановить"
 		}
 	}
+	if modalDiscordChoice {title,positive,negative="Discord","Открыть релизы","Изменить канал"}
 	scale := max(100, min(175, uiScale))
 	px := func(n int) int { return n * scale / 100 }
 	modalFont, modalHeadingFont, modalButtonFont = makeModalFont(px(16), 400), makeModalFont(px(23), 700), makeModalFont(px(16), 600)

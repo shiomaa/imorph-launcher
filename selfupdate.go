@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -21,7 +22,7 @@ import (
 	"time"
 )
 
-const launcherVersion = "0.13.9"
+const launcherVersion = "0.13.10"
 const maxInstallerBytes = 32 << 20
 const maxReleaseBytes = 64 << 10
 
@@ -106,7 +107,7 @@ func parseSignedRelease(raw []byte, key ed25519.PublicKey, now time.Time) (launc
 	return r, nil
 }
 func updateHTTP() *http.Client {
-	return &http.Client{Timeout: 75 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	return &http.Client{Timeout: 150 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 || !secureUpdateURL(req.URL.String()) {
 			return errors.New("Небезопасное перенаправление")
 		}
@@ -128,7 +129,7 @@ func updateGet(ctx context.Context, c *http.Client, raw string) (*http.Response,
 	}
 	if res.StatusCode != 200 || res.Request == nil || !secureUpdateURL(res.Request.URL.String()) {
 		res.Body.Close()
-		return nil, fmt.Errorf("Ошибка источника обновлений: HTTP %d", res.StatusCode)
+		return nil, updateStatusError(res.StatusCode)
 	}
 	return res, nil
 }
@@ -169,7 +170,7 @@ func (p *installerProgressWriter) Write(b []byte)(int,error){
 	}
 	return n,e
 }
-var errInstallerIdle=errors.New("Нет данных от сервера обновлений в течение 20 секунд")
+var errInstallerIdle=errors.New("Сервер обновлений перестал передавать данные")
 
 func downloadLauncherInstallerProgress(ctx context.Context,c *http.Client,r launcherRelease,dir string,idle time.Duration,notify func(int))(string,error){
 	if !newerLauncherVersion(r.Version, launcherVersion) || r.Size <= 0 || r.Size > maxInstallerBytes || r.Platform != "windows-amd64" {
@@ -304,4 +305,15 @@ func launcherUpdatePresentation(current,available string,done,failed,checking bo
 	case done: return label,status+" · обновлений нет"
 	default: return label,status
 	}
+}
+
+type updateStatusError int
+func(e updateStatusError)Error()string{return fmt.Sprintf("Ошибка источника обновлений: HTTP %d",int(e))}
+func retryableUpdateError(e error)bool{
+	if e==nil||errors.Is(e,context.Canceled){return false}
+	if errors.Is(e,errInstallerIdle)||errors.Is(e,io.ErrUnexpectedEOF)||errors.Is(e,io.EOF)||errors.Is(e,context.DeadlineExceeded){return true}
+	var status updateStatusError
+	if errors.As(e,&status){return status==408||status==429||status>=500&&status<=599}
+	var n net.Error
+	return errors.As(e,&n)&&n.Timeout()
 }

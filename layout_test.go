@@ -196,3 +196,9 @@ func BenchmarkShellLayout(b *testing.B){
 	b.ReportAllocs()
 	for i:=0;i<b.N;i++{benchmarkLayout=makeShellLayout(2560,1340,i%2*245,144)}
 }
+
+func TestPageSlideOffset(t *testing.T){
+	last:=8
+	for ms:=0;ms<=140;ms++{v:=pageSlideOffset(8,ms,140);if v<0||v>last{t.Fatal(v,last)};last=v}
+	if last!=0||pageSlideOffset(0,10,140)!=0||pageSlideOffset(8,0,140)!=8{t.Fatal("endpoints")}
+}

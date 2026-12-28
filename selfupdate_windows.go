@@ -136,8 +136,11 @@ func finishLauncherUpdate(){
 		if !result.Download&&!result.Handoff&&!cancelled{applyLauncherCheck(result)}
 		updateLauncherControls()
 		if cancelled{textSet(launcherUpdateStatus,"Обновление отменено");return}
-		textSet(launcherUpdateStatus,"Обновление не завершено")
-		message("Не удалось обновить лаунчер.\r\n\r\n"+result.Err.Error(),0x30)
+		stage:="Проверка GitHub"
+		if result.Download{stage="Скачивание или проверка установщика"}
+		if result.Handoff{stage="Запуск установщика"}
+		textSet(launcherUpdateStatus,"Ошибка: "+stage)
+		message("Не удалось обновить лаунчер.\r\n\r\nЭтап: "+stage+"\r\nВерсия: "+launcherVersion+"\r\n"+result.Err.Error()+"\r\n\r\nОфициальный установщик также доступен на странице Releases репозитория.",0x30)
 		return
 	}
 	if !result.Download{
@@ -150,7 +153,7 @@ func finishLauncherUpdate(){
 			return
 		}
 		if message("Обновить лаунчер до "+r.Version+"?\r\n\r\n"+r.Notes+"\r\n\r\nНастройки, файлы игры и iMorph останутся на месте. Лаунчер перезапустится.",0x24)!=6{return}
-		ctx,cancel:=context.WithTimeout(context.Background(),75*time.Second)
+		ctx,cancel:=context.WithTimeout(context.Background(),5*time.Minute)
 		launcherCancel=cancel
 		launcherPercent=0
 		setLauncherPhase("download","Скачивание · 0%  ·  Отмена")
@@ -161,9 +164,15 @@ func finishLauncherUpdate(){
 			dir,e:=os.MkdirTemp("","imorph-launcher-update-")
 			path:=""
 			if e==nil{
-				path,e=downloadLauncherInstallerProgress(ctx,updateHTTP(),r,dir,20*time.Second,func(percent int){
-					user.NewProc("PostMessageW").Call(window,0x8014,uintptr(percent),0)
-				})
+				for attempt:=0;attempt<2;attempt++{
+					path,e=downloadLauncherInstallerProgress(ctx,updateHTTP(),r,dir,30*time.Second,func(percent int){
+						user.NewProc("PostMessageW").Call(window,0x8014,uintptr(percent),0)
+					})
+					if e==nil||ctx.Err()!=nil||!retryableUpdateError(e)||attempt==1{break}
+					user.NewProc("PostMessageW").Call(window,0x8015,0,0)
+					select{case <-ctx.Done():case <-time.After(time.Second):}
+					if ctx.Err()!=nil{break}
+				}
 			}
 			if ctx.Err()!=nil{e=ctx.Err()}
 			launcherUpdates<-launcherUpdateResult{Release:r,Path:path,Dir:dir,Err:e,Download:true}
