@@ -1,0 +1,117 @@
+name: Publish tested 0.13.4 beta
+on:
+  push:
+    branches:
+      - release/0.13.4
+permissions:
+  contents: read
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'shiomaa/imorph-launcher'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: shiomaa/imorph-launcher
+      SOURCE_SHA: 9950ef1818bf83050d6c2a2200074cf3fddd2e35
+      CI_RUN: '52344978066'
+    steps:
+      - name: Verify the exact successful build and download artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$CI_RUN" > run.json
+          jq -e --arg sha "$SOURCE_SHA" '.conclusion == "success" and .head_sha == $sha and .head_branch == "develop"' run.json
+          gh run download "$CI_RUN" --name windows-x64-development-build --dir dist
+          cd dist
+          test -f iMorphLauncher_Setup_0.13.4.exe
+          test -f iMorphLauncher.exe
+          test -f SHA256SUMS.txt
+          sha256sum --strict -c SHA256SUMS.txt
+      - name: Publish beta only, never overwrite an existing version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v0.13.4-beta >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace assets."
+            exit 1
+          fi
+          gh release create v0.13.4-beta \
+            dist/iMorphLauncher_Setup_0.13.4.exe dist/iMorphLauncher.exe dist/SHA256SUMS.txt \
+            --target "$SOURCE_SHA" --prerelease --latest=false \
+            --title "iMorph Launcher 0.13.4 Beta — Updates" \
+            --notes "Testing preview. Restores an always-visible full-width update button in Settings, reports update-check failures, retains SHA-256 verification, and documents the official artwork-only policy. CI and native window navigation checks are separate from a real Windows end-to-end update. Installer is not Authenticode-signed."
+  windows-smoke:
+    if: github.repository == 'shiomaa/imorph-launcher'
+    runs-on: windows-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: shiomaa/imorph-launcher
+      CI_RUN: '52344978066'
+    steps:
+      - name: Download exact build
+        shell: pwsh
+        run: |
+          gh run download "$env:CI_RUN" --name windows-x64-development-build --dir dist
+          if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+          Get-Content dist/SHA256SUMS.txt | ForEach-Object {
+            $parts = $_ -split '\s+', 2
+            $actual = (Get-FileHash (Join-Path dist $parts[1].Trim()) -Algorithm SHA256).Hash
+            if ($actual -ne $parts[0]) { throw 'Checksum mismatch' }
+          }
+      - name: Smoke test native window without WoW
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force C:/GamingTools | Out-Null
+          '{"Product":"retail","Editions":{},"Paths":{},"DisableArtwork":true}' | Set-Content C:/GamingTools/iMorphLauncherProfiles.json -Encoding ascii
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class LauncherSmoke {
+            [DllImport("user32.dll", SetLastError=true)]
+            public static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint msg, UIntPtr wp, IntPtr lp, uint flags, uint timeout, out UIntPtr result);
+            [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+            [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hwnd);
+            public static bool Command(IntPtr hwnd, int id) {
+              UIntPtr result;
+              return SendMessageTimeoutW(hwnd, 0x111, new UIntPtr((uint)id), GetDlgItem(hwnd,id), 2, 4000, out result) != IntPtr.Zero;
+            }
+          }
+          '@
+          function Wait-Check([scriptblock]$test, [string]$name) {
+            for ($i=0; $i -lt 100; $i++) {
+              if (& $test) { Write-Host "PASS: $name"; return }
+              Start-Sleep -Milliseconds 150
+            }
+            throw "FAIL: $name"
+          }
+          $p = Start-Process (Resolve-Path dist/iMorphLauncher.exe) -PassThru
+          try {
+            Wait-Check { $p.Refresh(); !$p.HasExited -and $p.MainWindowHandle -ne 0 } 'Native window opens'
+            $h = $p.MainWindowHandle
+            function Visible([int]$id) { [LauncherSmoke]::IsWindowVisible([LauncherSmoke]::GetDlgItem($h,$id)) }
+            function Click-Control([int]$id) { if (![LauncherSmoke]::Command($h,$id)) { throw "Window not responding to $id" } }
+            Wait-Check { (Visible 7) -and (Visible 28) } 'Both selectors visible'
+            Click-Control 7
+            Wait-Check { Visible 31 } 'Game list opens'
+            Click-Control 31
+            Wait-Check { $p.Refresh(); $p.MainWindowTitle -like '*Forever*' -and !(Visible 31) -and (Visible 7) } 'Game selection closes and updates title'
+            Click-Control 28
+            Wait-Check { Visible 22 } 'Variant list opens'
+            Click-Control 22
+            Wait-Check { !(Visible 22) -and (Visible 28) -and ((Get-Content C:/GamingTools/iMorphLauncherProfiles.json -Raw | ConvertFrom-Json).Editions.forever -eq 'Net') } 'Variant saved and menu closes'
+            Click-Control 11
+            Wait-Check { (Visible 10) -and (Visible 29) -and !(Visible 7) } 'Separate Discord actions'
+            Wait-Check { Visible 24 } 'Update button always visible in Settings'
+            Wait-Check { [LauncherSmoke]::IsWindowEnabled([LauncherSmoke]::GetDlgItem($h,24)) } 'Manual update button enabled'
+            Click-Control 27
+            Wait-Check { (Visible 7) -and (Visible 28) -and !(Visible 24) } 'Return home; update button only in Settings'
+          } finally {
+            if (!$p.HasExited) { $p.CloseMainWindow() | Out-Null; if (!$p.WaitForExit(5000)) { Stop-Process -Id $p.Id -Force } }
+          }
