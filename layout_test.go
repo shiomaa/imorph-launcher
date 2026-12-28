@@ -170,3 +170,29 @@ func TestSettingsSectionInsets(t *testing.T){
 		}
 	}
 }
+
+func TestPopularDisplayMatrix(t *testing.T){
+	sizes:=[][2]int{{1280,720},{1366,768},{1920,1080},{2560,1440},{2560,1080},{3440,1440},{3840,2160}}
+	pages:=[]struct{name string;extra int;controls []uiRect}{
+		{"home",0,[]uiRect{{20,12,302,32},{20,130,386,20},{420,130,204,20},{20,153,386,36},{420,153,204,36},{20,198,604,322},{38,211,568,38},{42,250,560,42},{42,304,250,22},{300,304,302,22},{42,332,250,22},{300,332,302,22},{42,356,250,22},{300,356,302,22},{40,384,564,46},{40,439,350,32},{404,439,200,32},{40,478,564,34}}},
+		{"details",245,[]uiRect{{20,198,604,322},{20,542,604,220}}},
+		{"link",220,[]uiRect{{20,538,604,30},{20,572,604,50},{20,624,604,32},{20,662,604,26},{20,694,297,38},{327,694,297,38}}},
+		{"game",0,[]uiRect{{20,153,386,36},{420,153,204,36},{30,202,584,40},{30,432,584,40}}},
+		{"variant",0,[]uiRect{{20,153,386,36},{420,153,204,36},{30,202,584,40},{30,294,584,40}}},
+		{"settings",0,nil},
+	}
+	for _,s:=range sizes{for _,dpi:=range []int{96,120,144,168,192}{for _,p:=range pages{
+		w,h:=s[0]-16*dpi/96,s[1]-100*dpi/96
+		l:=makeShellLayout(w,h,p.extra,dpi)
+		inside:=func(r uiRect){t.Helper();if r.X<0||r.Y<0||r.W<=0||r.H<=0||r.X+r.W>w||r.Y+r.H>h{t.Fatalf("%dx%d dpi=%d page=%s out of bounds %+v",s[0],s[1],dpi,p.name,r)}}
+		inside(l.home);inside(l.settings)
+		for _,r:=range p.controls{inside(l.content.place(r))}
+		if p.name=="settings"{for _,sec:=range settingsSections{inside(l.content.place(sec.Card));inside(l.content.place(sec.Heading));for _,r:=range sec.Rows{inside(l.content.place(r))}}}
+		if l.sidebar&&l.home.X+l.home.W>=l.content.x{t.Fatal("sidebar overlaps")}
+	}}}
+}
+var benchmarkLayout shellLayout
+func BenchmarkShellLayout(b *testing.B){
+	b.ReportAllocs()
+	for i:=0;i<b.N;i++{benchmarkLayout=makeShellLayout(2560,1340,i%2*245,144)}
+}

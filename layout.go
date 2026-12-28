@@ -26,12 +26,12 @@ func makeLayout(w, h, extra int) uiLayout {
 }
 
 func makeLayoutForDPI(w, h, extra, dpi int) uiLayout {
-	w = max(w, minClientWidth)
-	h = max(h, baseClientHeight+extra)
+	w = max(w, 1)
+	h = max(h, 1)
 	// Window resizing changes available space, not the preferred font size.
 	// Use monitor DPI as the zoom ceiling, shrinking only if a panel must fit.
 	preferred := max(1, dpi*100/96)
-	scale := min(preferred, min(w*100/644, h*100/(baseClientHeight+extra)))
+	scale := max(1,min(preferred, min(w*100/644, h*100/(baseClientHeight+extra))))
 	// Grow the content column moderately; avoid full-monitor-width controls.
 	cw := min(w, maxContentWidth*scale/100)
 	return uiLayout{cw, (w - cw) / 2, (h - (baseClientHeight+extra)*scale/100) / 2, scale}

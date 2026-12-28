@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const launcherVersion = "0.13.6"
+const launcherVersion = "0.13.7"
 const maxInstallerBytes = 32 << 20
 const maxReleaseBytes = 64 << 10
 
@@ -149,6 +149,29 @@ func fetchLauncherRelease(ctx context.Context, c *http.Client, cfg updateConfig,
 	return parseSignedRelease(raw, k, now)
 }
 func downloadLauncherInstaller(ctx context.Context, c *http.Client, r launcherRelease, dir string) (string, error) {
+	return downloadLauncherInstallerProgress(ctx,c,r,dir,20*time.Second,nil)
+}
+
+type installerProgressWriter struct {
+	writer io.Writer
+	size,written int64
+	percent int
+	onProgress func(int)
+	onWrite func()
+}
+func (p *installerProgressWriter) Write(b []byte)(int,error){
+	n,e:=p.writer.Write(b)
+	if n>0{
+		p.written+=int64(n)
+		if p.onWrite!=nil{p.onWrite()}
+		percent:=int(min(p.size,p.written)*100/p.size)
+		if percent>p.percent{p.percent=percent;if p.onProgress!=nil{p.onProgress(percent)}}
+	}
+	return n,e
+}
+var errInstallerIdle=errors.New("Нет данных от сервера обновлений в течение 20 секунд")
+
+func downloadLauncherInstallerProgress(ctx context.Context,c *http.Client,r launcherRelease,dir string,idle time.Duration,notify func(int))(string,error){
 	if !newerLauncherVersion(r.Version, launcherVersion) || r.Size <= 0 || r.Size > maxInstallerBytes || r.Platform != "windows-amd64" {
 		return "", errors.New("Неподходящая версия лаунчера")
 	}
@@ -156,10 +179,16 @@ func downloadLauncherInstaller(ctx context.Context, c *http.Client, r launcherRe
 	if e != nil || len(want) != 32 {
 		return "", errors.New("Неверная контрольная сумма")
 	}
+	ctx,cancel:=context.WithCancelCause(ctx)
+	defer cancel(nil)
+	timer:=time.AfterFunc(idle,func(){cancel(errInstallerIdle)})
+	defer timer.Stop()
 	res, e := updateGet(ctx, c, r.URL)
 	if e != nil {
-		return "", e
+		if cause:=context.Cause(ctx);cause!=nil{return "",cause}
+		return "",e
 	}
+	timer.Reset(idle)
 	defer res.Body.Close()
 	if res.ContentLength >= 0 && res.ContentLength != r.Size {
 		return "", errors.New("Размер файла не совпадает с релизом")
@@ -177,10 +206,11 @@ func downloadLauncherInstaller(ctx context.Context, c *http.Client, r launcherRe
 		}
 	}()
 	h := sha256.New()
-	n, e := io.Copy(io.MultiWriter(f, h), io.LimitReader(res.Body, r.Size+1))
-	if e != nil {
-		return "", e
-	}
+	w:=&installerProgressWriter{writer:io.MultiWriter(f,h),size:r.Size,onProgress:notify,onWrite:func(){timer.Reset(idle)}}
+	n,e:=io.Copy(w,io.LimitReader(res.Body,r.Size+1))
+	timer.Stop()
+	if cause:=context.Cause(ctx);cause!=nil{return "",cause}
+	if e!=nil{return "",e}
 	if n != r.Size || !bytes.Equal(h.Sum(nil), want) {
 		return "", errors.New("Размер или SHA-256 установщика не совпадает")
 	}
@@ -190,6 +220,7 @@ func downloadLauncherInstaller(ctx context.Context, c *http.Client, r launcherRe
 	if e = f.Close(); e != nil {
 		return "", e
 	}
+ 	if cause:=context.Cause(ctx);cause!=nil{return "",cause}
 	ok = true
 	return path, nil
 }

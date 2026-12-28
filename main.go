@@ -1402,27 +1402,22 @@ func wnd(h, m, w, l uintptr) uintptr {
 		if l != 0 {
 			v := (*minMaxInfo)(unsafe.Pointer(l))
 			dpi := windowDPI(h)
-			w, h := outerSize(minClientWidth*dpi/96, (baseClientHeight+currentExtra())*dpi/96)
-			v.MinTrack.X = int32(w)
-			v.MinTrack.Y = int32(h)
+			mw,mh:=outerSize(minClientWidth*dpi/96,(baseClientHeight+currentExtra())*dpi/96)
+			if work,ok:=monitorWorkArea(h);ok{mw=min(mw,int(work.Right-work.Left));mh=min(mh,int(work.Bottom-work.Top))}
+			v.MinTrack.X=int32(mw)
+			v.MinTrack.Y=int32(mh)
 		}
 		return 0
 	case 0x02E0: // WM_DPICHANGED: use the suggested physical monitor rectangle.
 		if l != 0 {
 			r := (*rect)(unsafe.Pointer(l))
 			user.NewProc("SetWindowPos").Call(h, 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), 0x4|0x10)
-			arrange()
+			fitPanels(0)
 		}
 		return 0
 	case 5: // WM_SIZE
 		if layoutReady && w != 1 {
 			arrange()
-			if w == 0 {
-				r := getClient(hwnd)
-				if int(r.Bottom) < baseClientHeight+currentExtra() || int(r.Right) < minClientWidth {
-					user.NewProc("PostMessageW").Call(hwnd, 0x8003, 0, 0)
-				}
-			}
 		}
 		return 0
 	case 0x113: // WM_TIMER: read-only local game status while visible.
@@ -1441,6 +1436,9 @@ func wnd(h, m, w, l uintptr) uintptr {
 		return 0
 	case 0x8013:
 		finishArtwork()
+		return 0
+	case 0x8014:
+		launcherProgress(int(w))
 		return 0
 	case 0x8010:
 		finishLauncherUpdate()
@@ -1494,6 +1492,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 		return 0
 	case 0x10:
 		if launcherBusy {
+			cancelLauncherOperation()
 			return 0
 		}
 		if downloading {
@@ -1528,6 +1527,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 		}
 		return 0
 	case 0x111:
+		if launcherBusy && w&0xffff==24 {cancelLauncherOperation();return 0}
 		if launcherBusy || (downloading && w&0xffff != 5) || (refreshing && !canSelectWhileChecking(w&0xffff)) {
 			return 0
 		}
@@ -1701,6 +1701,10 @@ func wnd(h, m, w, l uintptr) uintptr {
 					progress = rgb(95, 65, 164)
 				}
 				pixels = roundedProgressPixels(int(width), int(height), radius, dibColor(back), dibColor(fill), dibColor(progress), dibColor(edge), focus, downloadPercent)
+			} else if d.Hwnd==selfUpdateBtn && (launcherPhase=="download"||launcherPhase=="handoff"||launcherPhase=="cancelling") {
+				fill=rgb(59,43,99)
+				pixels=roundedProgressPixels(int(width),int(height),radius,dibColor(back),dibColor(fill),dibColor(rgb(112,75,190)),dibColor(edge),focus,launcherPercent)
+				fg=rgb(231,231,242)
 			} else {
 				pixels = roundedPixels(int(width), int(height), radius, dibColor(back), dibColor(fill), dibColor(edge), focus)
 			}
@@ -1764,7 +1768,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.6")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.7")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))
@@ -1871,7 +1875,7 @@ func main() {
 	enable.Call(launchBtn, 0)
 
 	layoutReady = true
-	arrange()
+	fitPanels(0)
 	syscall.NewLazyDLL("shell32.dll").NewProc("DragAcceptFiles").Call(hwnd, 1)
 	user.NewProc("ShowWindow").Call(hwnd, 5)
 	user.NewProc("UpdateWindow").Call(hwnd)

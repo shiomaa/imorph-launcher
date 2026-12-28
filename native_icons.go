@@ -21,6 +21,7 @@ import (
 
 // Native vector icons: independent of installed emoji/icon fonts and DPI.
 func buttonIcon(h uintptr) string {
+	if h==selfUpdateBtn&&launcherBusy{return ""}
 	if h == launchBtn {
 		if downloading {
 			return "" // avoid a flat icon background crossing the progress fill

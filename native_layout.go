@@ -65,11 +65,13 @@ func outerSize(w, h int) (int, int) {
 	}
 	return int(r.Right - r.Left), int(r.Bottom - r.Top)
 }
+var positionedControls=map[uintptr]uiRect{}
 func positionControl(h uintptr, r uiRect) {
 	if h == 0 {
 		return
 	}
-	user.NewProc("SetWindowPos").Call(h, 0, uintptr(r.X), uintptr(r.Y), uintptr(r.W), uintptr(r.H), 0x4|0x10)
+	if previous,ok:=positionedControls[h];ok&&previous==r{return}
+	if ok,_,_:=user.NewProc("SetWindowPos").Call(h,0,uintptr(r.X),uintptr(r.Y),uintptr(r.W),uintptr(r.H),0x4|0x10);ok!=0{positionedControls[h]=r}
 }
 func arrange() {
 	if !layoutReady {
@@ -117,36 +119,34 @@ type monitorInfo struct {
 	Flags         uint32
 }
 
-func fitPanels(delta int) {
-	if !layoutReady {
-		return
-	}
-	zoomed, _, _ := user.NewProc("IsZoomed").Call(hwnd)
-	iconic, _, _ := user.NewProc("IsIconic").Call(hwnd)
-	if zoomed != 0 || iconic != 0 {
-		arrange()
-		return
-	}
-	c := getClient(hwnd)
-	scale := max(100, uiScale)
-	target := max(baseClientHeight+currentExtra(), int(c.Bottom)+delta*scale/100)
-	width := max(minClientWidth, int(c.Right))
-	if target == int(c.Bottom) && width == int(c.Right) {
-		arrange()
-		return
-	}
-	ow, oh := outerSize(width, target)
+func monitorWorkArea(h uintptr)(rect,bool){
+	monitor,_,_:=user.NewProc("MonitorFromWindow").Call(h,2)
+	mi:=monitorInfo{Size:uint32(unsafe.Sizeof(monitorInfo{}))}
+	ok,_,_:=user.NewProc("GetMonitorInfoW").Call(monitor,uintptr(unsafe.Pointer(&mi)))
+	return mi.Work,ok!=0
+}
+func fitPanels(delta int){
+	if !layoutReady{return}
+	zoomed,_,_:=user.NewProc("IsZoomed").Call(hwnd)
+	iconic,_,_:=user.NewProc("IsIconic").Call(hwnd)
+	if zoomed!=0||iconic!=0{arrange();return}
+	c:=getClient(hwnd)
+	dpi:=windowDPI(hwnd)
+	scale:=max(1,uiScale)
+	target:=max((baseClientHeight+currentExtra())*dpi/96,int(c.Bottom)+delta*scale/100)
+	width:=max(minClientWidth*dpi/96,int(c.Right))
+	ow,oh:=outerSize(width,target)
 	var r rect
-	user.NewProc("GetWindowRect").Call(hwnd, uintptr(unsafe.Pointer(&r)))
-	x, y := int(r.Left), int(r.Top)
-	monitor, _, _ := user.NewProc("MonitorFromWindow").Call(hwnd, 2)
-	mi := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
-	if ok, _, _ := user.NewProc("GetMonitorInfoW").Call(monitor, uintptr(unsafe.Pointer(&mi))); ok != 0 {
-		_, minH := outerSize(minClientWidth, baseClientHeight+currentExtra())
-		oh = max(minH, min(oh, int(mi.Work.Bottom-mi.Work.Top)))
-		y = max(int(mi.Work.Top), min(y, int(mi.Work.Bottom)-oh))
+	user.NewProc("GetWindowRect").Call(hwnd,uintptr(unsafe.Pointer(&r)))
+	x,y:=int(r.Left),int(r.Top)
+	if work,ok:=monitorWorkArea(hwnd);ok{
+		ow=min(ow,int(work.Right-work.Left));oh=min(oh,int(work.Bottom-work.Top))
+		x=max(int(work.Left),min(x,int(work.Right)-ow))
+		y=max(int(work.Top),min(y,int(work.Bottom)-oh))
 	}
-	user.NewProc("SetWindowPos").Call(hwnd, 0, uintptr(x), uintptr(y), uintptr(ow), uintptr(oh), 0x4|0x10)
+	if x!=int(r.Left)||y!=int(r.Top)||ow!=int(r.Right-r.Left)||oh!=int(r.Bottom-r.Top){
+		user.NewProc("SetWindowPos").Call(hwnd,0,uintptr(x),uintptr(y),uintptr(ow),uintptr(oh),0x4|0x10)
+	}
 	arrange()
 }
 

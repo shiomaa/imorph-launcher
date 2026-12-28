@@ -8,6 +8,13 @@
 - Update hosting and production signing configuration not yet provisioned.
 - Full Windows self-update testing pending.
 
+## 0.13.7 — Update progress and display checks
+
+- Launcher download shows real byte-based progress, cancellation and a separate verification/handoff phase. The main window remains enabled, with conflicting commands blocked.
+- Detect stalled update transfers, preserve SHA-256 verification and clean up partial downloads. Final hash and installer process startup run off the UI thread.
+- Fit to actual monitor work area; avoid repeated automatic resize requests and skip unchanged native control positions.
+- Geometry matrix: seven popular resolutions, five Windows DPI scales, six pages; layout microbenchmark. Native smoke testing is separate from simulated display geometry.
+
 ## 0.13.6 — Lightweight settings polish
 
 - Check compatibility and launcher releases automatically on each application start; remove periodic idle network requests and automatic minute retries. Manual retry and per-profile session cache remain.

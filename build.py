@@ -23,6 +23,33 @@ def main():
     parser.add_argument('--test-only', action='store_true')
     args = parser.parse_args()
     run(['go', 'test', '-v', *CORE, *TESTS])
+    run(['go', 'test', 'layout.go', 'layout_test.go', '-run', '^        return
+    env = dict(os.environ, GOOS='windows', GOARCH='amd64', CGO_ENABLED='0')
+    dest = ROOT / 'dist'
+    dest.mkdir(exist_ok=True)
+    source = (ROOT / 'selfupdate.go').read_text(encoding='utf-8')
+    version = re.search(r'\blauncherVersion\s*=\s*"([0-9.]+)"', source).group(1)
+    with tempfile.TemporaryDirectory(prefix='imorph-build-') as name:
+        temp = Path(name)
+        exe = temp / 'iMorphLauncher.exe'
+        run(['go', 'build', *FLAGS, '-o', str(exe), *CORE, *WINDOWS], env=env)
+        payload = exe.read_bytes()
+        digest = hashlib.sha256(payload).hexdigest()
+        setup = (ROOT / 'setup/main.go').read_text(encoding='utf-8')
+        setup, count = re.subn(r'const expected = "[0-9a-f]{64}"', f'const expected = "{digest}"', setup)
+        if count != 1:
+            raise RuntimeError('Expected exactly one installer payload hash')
+        (temp / 'main.go').write_text(setup, encoding='utf-8')
+        (temp / 'launcher.exe.gz').write_bytes(gzip.compress(payload, mtime=0))
+        installer = dest / f'iMorphLauncher_Setup_{version}.exe'
+        run(['go', 'build', *FLAGS, '-o', str(installer), 'main.go'], cwd=temp, env=env)
+        (dest / exe.name).write_bytes(payload)
+        (dest / 'SHA256SUMS.txt').write_text(''.join(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n' for p in (dest / exe.name, installer)), encoding='utf-8')
+    print(f'Build complete: {dest}')
+
+if __name__ == '__main__':
+    main()
+, '-bench', 'BenchmarkShellLayout', '-benchmem', '-benchtime=100ms'])
     if args.test_only:
         return
     env = dict(os.environ, GOOS='windows', GOARCH='amd64', CGO_ENABLED='0')

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"strings"
 	"context"
 	"crypto/ed25519"
@@ -140,4 +141,31 @@ func TestLauncherUpdateButtonAlwaysAvailable(t *testing.T){
 		b,s:=launcherUpdatePresentation("0.13.4",x.available,x.done,x.failed,x.checking)
 		if b!=x.want||!strings.Contains(s,"0.13.4"){t.Fatal(b,s)}
 	}
+}
+
+func TestLauncherProgressAndStall(t *testing.T){
+	data:=make([]byte,10000)
+	server:=httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		w.Header().Set("Content-Length",fmt.Sprint(len(data)))
+		if r.URL.Path=="/stall"{
+			w.Write(data[:1000]);w.(http.Flusher).Flush()
+			<-r.Context().Done();return
+		}
+		for i:=0;i<len(data);i+=1000{w.Write(data[i:i+1000]);w.(http.Flusher).Flush()}
+	}))
+	defer server.Close()
+	r:=launcherRelease{Version:"0.14",Platform:"windows-amd64",URL:server.URL+"/ok",SHA256:fmt.Sprintf("%x",sha256.Sum256(data)),Size:int64(len(data))}
+	var progress []int
+	if _,e:=downloadLauncherInstallerProgress(context.Background(),server.Client(),r,t.TempDir(),time.Second,func(p int){progress=append(progress,p)});e!=nil{t.Fatal(e)}
+	if len(progress)==0||progress[len(progress)-1]!=100{t.Fatal(progress)}
+	for i:=1;i<len(progress);i++{if progress[i]<=progress[i-1]{t.Fatal(progress)}}
+	r.URL=server.URL+"/stall"
+	dir:=t.TempDir()
+	if _,e:=downloadLauncherInstallerProgress(context.Background(),server.Client(),r,dir,100*time.Millisecond,nil);!errors.Is(e,errInstallerIdle){t.Fatal(e)}
+	if _,e:=os.Stat(filepath.Join(dir,"launcher-setup.exe"));!os.IsNotExist(e){t.Fatal("partial file remains")}
+	ctx,cancel:=context.WithCancel(context.Background())
+	defer cancel()
+	dir=t.TempDir()
+	if _,e:=downloadLauncherInstallerProgress(ctx,server.Client(),r,dir,time.Second,func(int){cancel()});!errors.Is(e,context.Canceled){t.Fatal(e)}
+	if _,e:=os.Stat(filepath.Join(dir,"launcher-setup.exe"));!os.IsNotExist(e){t.Fatal("cancelled file remains")}
 }
