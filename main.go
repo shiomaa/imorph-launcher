@@ -1214,23 +1214,20 @@ func syncAlternatives() {
 }
 func showInstallationChoices(){
 	if downloading||launcherBusy||refreshing{return}
-	choices:=[]modalChoice{}
-	// Do not duplicate the main automatic action. Offer reinstall if it
-	// can actually be performed; expose external sources explicitly.
-	if reinstallLink!=""&&currentAction!="download"{
-		choices=append(choices,modalChoice{201,"Переустановка с сайта","Повторная загрузка совместимой версии.", "download"})
+	// The main action handles automatic installation and updates.
+	// Opening the official site must never start an installation.
+	choices:=[]modalChoice{
+		modalChoice{205,"Сайт iMorph","Открыть официальный сайт загрузок.","link"},
 	}
 	choices=append(choices,
 		modalChoice{202,"По ссылке MEGA","Установка по ссылке из официального релиза.","link"},
 		modalChoice{203,"Из ZIP-архива","Установка ранее скачанного файла.","archive"})
 	for _,h:=range homeAlternatives{
 		if h==discordBtn{choices=append(choices,modalChoice{204,"Релизы в Discord","Открыть канал с версиями iMorph.","link"});break}
-		if h==siteBtn{choices=append(choices,modalChoice{205,"Сайт загрузок","Открыть страницу релизов в браузере.","link"});break}
 	}
 	selected,ok:=showStyledMessage(activeProfile.Label+" · "+activeEdition,0x40,choices...)
 	if !ok{message("Не удалось открыть окно установки.",0x30);return}
 	switch selected{
-	case 201:reinstallFromSite()
 	case 202:pasteDownload()
 	case 203:useZip("")
 	case 204:openDiscord()
@@ -1786,7 +1783,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.14.4")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.14.5")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))

@@ -1,3 +1,7 @@
+## 0.14.5 — Explicit website shortcut
+
+- Replace the automatic reinstall row in the installation dialog with an always-available shortcut to the official iMorph download page. Opening the site does not modify local files. Automatic install/update and explicit MEGA/ZIP installation remain unchanged.
+
 ## 0.14.4 — Streamlined appearance controls
 
 - Merge thematic mode selection and download status into one row. First selection applies original images and retains the visible check mark; opening the active row shows download status and retry. Remove the duplicate row.
