@@ -272,6 +272,7 @@ func refreshGameIndicator() {
 	if gameStatusLabel == 0 { return }
 	paths,ok := runningGamePaths()
 	state := classifyGamePaths(paths,gamePath,ok)
+	if st,e:=os.Stat(gamePath);os.IsNotExist(e)||(e==nil&&!st.Mode().IsRegular()){state=gameRunView{"Не установлена","Игра не найдена",false}}
 	gameValueColor = rgb(245,194,104)
 	if state.Ready { gameValueColor = rgb(99,220,163) }
 	textSet(gameStatusLabel,state.Label)

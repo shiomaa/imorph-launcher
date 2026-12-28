@@ -95,3 +95,5 @@ func TestOfflineLocalState(t *testing.T){
 		{"1","","",false,false,"Не установлен"},{"2","1","1.5.3",true,false,"Устарел"},{"1","1","1.5.3",false,false,"Файлы не проверены"},{"1","1","1.5.3",true,false,"Не подтверждён"},{"1","1","1.5.3",true,true,"Совместим"},
 	}{if got:=localMorphState(x.g,x.r,x.m,x.valid,x.allowed);got!=x.want{t.Fatal(got,x.want)}}
 }
+
+func TestOtherClientLabel(t *testing.T){v:=classifyGamePaths([]string{"other.exe"},"wow.exe",true);if v.Ready||v.Label!="Не запущен · другой клиент"{t.Fatal(v)}}

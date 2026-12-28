@@ -48,7 +48,7 @@ func classifyGamePaths(paths []string, selected string, verified bool) gameRunVi
 	if !verified { return gameRunView{"Не удалось определить","Не удалось определить клиент",false} }
 	if len(paths)==0 { return gameRunView{"Не запущен","Ожидание запуска игры",false} }
 	if len(paths)>1 { return gameRunView{fmt.Sprintf("Запущено: %d",len(paths)),"Запущено несколько клиентов",false} }
-	if selected=="" || !strings.EqualFold(filepath.Clean(paths[0]),filepath.Clean(selected)) { return gameRunView{"Другой клиент","Выбранный клиент не запущен",false} }
+	if selected=="" || !strings.EqualFold(filepath.Clean(paths[0]),filepath.Clean(selected)) { return gameRunView{"Не запущен · другой клиент","Выбранный клиент не запущен",false} }
 	return gameRunView{"Запущен","Готов к запуску",true}
 }
 

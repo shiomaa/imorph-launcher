@@ -662,6 +662,7 @@ func refresh() {
 	setButton(launchBtn, "Проверяем…")
 	textSet(statusLabel, "Проверка совместимости")
 	textSet(foundLabel, "Проверяем установленную игру и файлы iMorph.")
+	textSet(info,"Проверка выбранного профиля…")
 	statusColor = rgb(166, 169, 193)
 	secondaryControls = nil
 	homeAlternatives = nil
@@ -1225,6 +1226,7 @@ func goHome() {
 	settingsOpen, gamePickerOpen, detailsOpen, linkOpen = false,false,false,false
 	editionPickerOpen=false
 	applyPanels()
+	requestArtwork(activeProfile.ID)
 	refreshGameIndicator()
 }
 
@@ -1685,7 +1687,9 @@ func wnd(h, m, w, l uintptr) uintptr {
 				font = primaryFont
 			}
 			oldFont, _, _ := selectObject.Call(d.DC, font)
-			if d.CtlID >=30 && d.CtlID<=35 {
+			if d.Hwnd==profileBtn {
+				drawProfileSelector(d,activeProfile,label,fg,fill)
+			} else if d.CtlID >=30 && d.CtlID<=35 {
 				drawGameChoice(d,gameProfiles[int(d.CtlID)-30],label,fg,fill)
 			} else { drawButtonContent(d,label,fg,fill) }
 

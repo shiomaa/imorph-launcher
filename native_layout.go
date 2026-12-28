@@ -15,7 +15,7 @@ var secondaryControls []uintptr
 var layoutReady bool
 var previousPanelExtra int
 var uiScale int
-var statusFont, headerLabel, linkHeading, buttonFont, primaryFont uintptr
+var statusFont, headerLabel, linkHeading, buttonFont, primaryFont, expansionFont uintptr
 
 func currentExtra() int {
 	if gamePickerOpen {return 0}
@@ -181,17 +181,17 @@ func setScaledFonts(scale int) {
 		return createFace("Segoe UI")
 	}
 	u, a, b := makeFont(15, 400), makeFont(20, 600), makeFont(25, 600)
-	c, d := makeFont(15, 500), makeFont(17, 600)
-	if u == 0 || a == 0 || b == 0 || c == 0 || d == 0 {
-		for _, f := range []uintptr{u, a, b, c, d} {
+	c, d, e := makeFont(15, 500), makeFont(17, 600), makeFont(32, 600)
+	if u == 0 || a == 0 || b == 0 || c == 0 || d == 0 || e==0 {
+		for _, f := range []uintptr{u, a, b, c, d,e} {
 			if f != 0 {
 				gdi.NewProc("DeleteObject").Call(f)
 			}
 		}
 		return
 	}
-	old := []uintptr{uiFont, headingFont, statusFont, buttonFont, primaryFont}
-	uiFont, headingFont, statusFont, buttonFont, primaryFont, uiScale = u, a, b, c, d, scale
+	old := []uintptr{uiFont, headingFont, statusFont, buttonFont, primaryFont,expansionFont}
+	uiFont, headingFont, statusFont, buttonFont, primaryFont, expansionFont,uiScale = u, a, b, c, d,e, scale
 	for h := range controlRects {
 		f := uiFont
 		if h == headerLabel || h == linkHeading {
@@ -258,7 +258,7 @@ func paintLauncherSurface(dc uintptr) {
 	}
 	if !settingsOpen{
 		drawSurfaceText(dc,"WORLD OF WARCRAFT",l.place(uiRect{20,48,604,23}),uiFont,rgb(223,198,150),0x8824)
-		drawSurfaceText(dc,expansionTitle(activeProfile.ID),l.place(uiRect{20,74,604,46}),statusFont,rgb(245,245,251),0x8824)
+		drawSurfaceText(dc,expansionTitle(activeProfile.ID),l.place(uiRect{20,74,604,46}),expansionFont,rgb(245,245,251),0x8824)
 	}
 	if settingsOpen {fillSurface(dc,l.place(uiRect{20,49,604,288}),cardBrush,18*l.scale/100)}
 	if gamePickerOpen{

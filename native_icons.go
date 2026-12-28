@@ -358,3 +358,16 @@ func paintExpansionBackground(dc uintptr,w,h int){
 	runtime.KeepAlive(f)
 	runtime.KeepAlive(bi)
 }
+
+func drawProfileSelector(d *drawItem,p gameProfile,label string,fg,bg uintptr){
+	s:=max(1,uiScale)
+	u:=func(v int)int{return max(1,v*s/100)}
+	left,top,right,bottom:=int(d.Rect.Left),int(d.Rect.Top),int(d.Rect.Right),int(d.Rect.Bottom)
+	icon:=u(24)
+	x,y:=left+u(10),top+(bottom-top-icon)/2
+	drawGameIcon(d.DC,p,x,y,icon,fg,bg)
+	cx:=right-u(28)
+	drawNativeIcon(d.DC,"chevron",int32(cx),int32(top+(bottom-top-u(18))/2),int32(u(18)),fg,bg)
+	start:=x+icon+u(8)
+	drawSurfaceText(d.DC,label,uiRect{start,top,max(1,cx-start-u(5)),bottom-top},buttonFont,fg,0x8824)
+}
