@@ -532,6 +532,7 @@ var gamePickerOpen, pickerFromSettings bool
 var gamePickerControls []uintptr
 var gameChoiceButtons [6]uintptr
 var selfUpdateBtn, launcherUpdateStatus uintptr
+var behaviorSection, serviceSection, launcherUpdateHeading uintptr
 var linkControls []uintptr
 var linkEdit, linkError, linkConfirmBtn, linkCancelBtn, settingsPasteBtn, settingsZipBtn uintptr
 var linkEditBrush uintptr
@@ -659,13 +660,11 @@ type refreshResult struct {
 	cached bool
 }
 var refreshing, refreshAgain, refreshAgainForce bool
-var nextSiteRetry time.Time
 var refreshResults = make(chan refreshResult,1)
 var reinstallLink,reinstallGame,reinstallMorph string
 func refresh(){refreshMode(false)}
 func refreshMode(force bool) {
 	if downloading || launcherBusy {return}
-	nextSiteRetry=time.Time{}
 	if refreshing { refreshAgain=true;refreshAgainForce=refreshAgainForce||force } 
 	already:=refreshing
 	refreshing=true
@@ -791,8 +790,7 @@ func finishRefresh(){
 		}
 	}
 	if e!=nil&&g!=""&&v.Action=="refresh"{
-		nextSiteRetry=time.Now().Add(time.Minute)
-		v.Body="Сайт: "+siteErrorLabel(e)+". Повторная проверка автоматически через минуту."
+		v.Body="Сайт: "+siteErrorLabel(e)+". Доступна повторная проверка или установка из файла."
 	}
 	currentAction = v.Action
 	switch v.Tone {
@@ -1428,13 +1426,8 @@ func wnd(h, m, w, l uintptr) uintptr {
 		}
 		return 0
 	case 0x113: // WM_TIMER: read-only local game status while visible.
-		if w == 43 && !downloading && !launcherBusy { startPassiveUpdate();requestArtwork(activeProfile.ID) }
 		if w == 42 && !downloading && !launcherBusy && modalWindow == 0 && !settingsOpen && !gamePickerOpen {
-			if minimized, _, _ := user.NewProc("IsIconic").Call(hwnd); minimized == 0 {
-				refreshGameIndicator()
-				requestArtwork(activeProfile.ID)
-				if !refreshing&&!linkOpen&&!detailsOpen&&!nextSiteRetry.IsZero()&&!time.Now().Before(nextSiteRetry){refreshMode(true)}
-			}
+			if minimized, _, _ := user.NewProc("IsIconic").Call(hwnd); minimized == 0 {pollGameIndicator(false)}
 		}
 		return 0
 	case 0x8003:
@@ -1692,7 +1685,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 			// Render rounded fills at actual device resolution, not GDI's jagged outline.
 			width, height := d.Rect.Right-d.Rect.Left, d.Rect.Bottom-d.Rect.Top
 			radius := float64(10*max(93, uiScale)) / 100
-			if d.Hwnd == launchBtn {
+			if d.Hwnd == launchBtn || d.Hwnd==selfUpdateBtn {
 				radius = float64(12*max(93, uiScale)) / 100
 			}
 			focus := d.State&0x10 != 0 && d.State&4 == 0
@@ -1716,7 +1709,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 			gdi.NewProc("SetTextColor").Call(d.DC, fg)
 			selectObject := gdi.NewProc("SelectObject")
 			font := buttonFont
-			if d.Hwnd == launchBtn {
+			if d.Hwnd == launchBtn || d.Hwnd==selfUpdateBtn {
 				font = primaryFont
 			}
 			oldFont, _, _ := selectObject.Call(d.DC, font)
@@ -1733,7 +1726,6 @@ func wnd(h, m, w, l uintptr) uintptr {
 		}
 	case 2:
 		user.NewProc("KillTimer").Call(hwnd,42)
-		user.NewProc("KillTimer").Call(hwnd,43)
 		releaseGameIcons()
 		user.NewProc("PostQuitMessage").Call(0)
 		return 0
@@ -1772,7 +1764,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.5")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.6")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))
@@ -1825,20 +1817,23 @@ func main() {
 	pasteBtn = child("BUTTON", "По ссылке MEGA", 218, 478, 180, 34, 17, 0x1000B)
 	reinstallBtn = child("BUTTON", "С сайта", 20, 478, 180, 34, 25, 0x1000B)
 	info = child("STATIC", "", 20, 542, 604, 220, 0, 0)
-	behaviorSection := child("STATIC", "Поведение приложения", 20, 57, 604, 22, 0, 0)
-	keepBtn = child("BUTTON", "", 20, 84, 604, 40, 12, 0x1000B)
-	serviceSection := child("STATIC", "Обслуживание", 20, 145, 604, 22, 0, 0)
-	settingsControls = append(settingsControls, behaviorSection, keepBtn, serviceSection,
-		child("BUTTON", "Расположение игры", 20, 174, 297, 40, 6, 0x1000B),
-		child("BUTTON", "История обновлений", 327, 174, 297, 40, 16, 0x1000B),
-		child("BUTTON", "Открыть Discord", 20, 222, 297, 40, 10, 0x1000B),
-		child("BUTTON", "Изменить канал Discord", 327, 222, 297, 40, 29, 0x1000B))
-		artworkToggleBtn=child("BUTTON","",20,282,604,40,36,0x1000B)
-	settingsControls=append(settingsControls,artworkToggleBtn)
+	settingChild:=func(cls,label string,r uiRect,id int,style uintptr)uintptr{
+		return child(cls,label,r.X,r.Y,r.W,r.H,id,style)
+	}
+	g0,g1,g2:=settingsSections[0],settingsSections[1],settingsSections[2]
+	behaviorSection=settingChild("STATIC","Поведение приложения",g0.Heading,0,0)
+	keepBtn=settingChild("BUTTON","",g0.Rows[0],12,0x1000B)
+	artworkToggleBtn=settingChild("BUTTON","",g0.Rows[1],36,0x1000B)
+	serviceSection=settingChild("STATIC","Обслуживание",g1.Heading,0,0)
+	settingsControls=append(settingsControls,behaviorSection,keepBtn,artworkToggleBtn,serviceSection,
+		settingChild("BUTTON","Расположение игры",g1.Rows[0],6,0x1000B),
+		settingChild("BUTTON","История обновлений",g1.Rows[1],16,0x1000B),
+		settingChild("BUTTON","Открыть Discord",g1.Rows[2],10,0x1000B),
+		settingChild("BUTTON","Изменить канал Discord",g1.Rows[3],29,0x1000B))
 	artworkLabel()
-		launcherUpdateHeading := child("STATIC","Обновления лаунчера",32,350,580,22,0,0)
-	launcherUpdateStatus = child("STATIC","Установлена версия "+launcherVersion+" · проверка…",32,380,580,36,0,0)
-	selfUpdateBtn = child("BUTTON","Проверить обновления лаунчера",32,425,580,50,24,0x1000B)
+	launcherUpdateHeading=settingChild("STATIC","Обновления лаунчера",g2.Heading,0,0)
+	launcherUpdateStatus=settingChild("STATIC","Установлена версия "+launcherVersion+" · проверка…",g2.Rows[0],0,0)
+	selfUpdateBtn=settingChild("BUTTON","Проверить обновления лаунчера",g2.Rows[1],24,0x1000B)
 	settingsControls=append(settingsControls,launcherUpdateHeading,launcherUpdateStatus,selfUpdateBtn)
 	showControl(selfUpdateBtn,false)
 	for i,p:=range gameProfiles{
@@ -1880,10 +1875,9 @@ func main() {
 	syscall.NewLazyDLL("shell32.dll").NewProc("DragAcceptFiles").Call(hwnd, 1)
 	user.NewProc("ShowWindow").Call(hwnd, 5)
 	user.NewProc("UpdateWindow").Call(hwnd)
-	refresh()
+	refreshMode(true) // a fresh compatibility request at every application start
 	user.NewProc("SetTimer").Call(hwnd,42,3000,0)
-	user.NewProc("SetTimer").Call(hwnd,43,600000,0)
-	startPassiveUpdate()
+	startPassiveUpdate() // one automatic launcher-release request per session
 	var m msg
 	for {
 		v, _, _ := user.NewProc("GetMessageW").Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)

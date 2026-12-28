@@ -8,6 +8,13 @@
 - Update hosting and production signing configuration not yet provisioned.
 - Full Windows self-update testing pending.
 
+## 0.13.6 — Lightweight settings polish
+
+- Check compatibility and launcher releases automatically on each application start; remove periodic idle network requests and automatic minute retries. Manual retry and per-profile session cache remain.
+- Poll only local running-game state every three seconds on the visible home page; skip repaints when the result is unchanged.
+- Separate settings into three consistently inset sections, with stronger heading hierarchy and the artwork setting alongside app behavior.
+- Match rounded button corner backgrounds to their actual card surfaces.
+
 ## 0.13.5 — Profile state and artwork recovery
 
 - Cache successful site metadata per game and edition for five minutes in the current session. Local build, hashes, addon and process checks remain independent.

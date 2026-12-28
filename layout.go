@@ -86,3 +86,13 @@ func makeShellLayout(w, h, extra, dpi int) shellLayout {
 	l := makeLayoutForDPI(w,h,extra,dpi)
 	return shellLayout{l,false,l.place(uiRect{340,10,136,34}),l.place(uiRect{488,10,136,34})}
 }
+
+type settingsSection struct {
+	Card, Heading uiRect
+	Rows []uiRect
+}
+var settingsSections = []settingsSection{
+	{uiRect{20,49,604,140},uiRect{34,61,576,23},[]uiRect{{34,88,576,40},{34,136,576,40}}},
+	{uiRect{20,201,604,144},uiRect{34,213,576,23},[]uiRect{{34,239,282,40},{328,239,282,40},{34,287,282,40},{328,287,282,40}}},
+	{uiRect{20,357,604,143},uiRect{34,369,576,23},[]uiRect{{34,397,576,30},{34,435,576,48}}},
+}

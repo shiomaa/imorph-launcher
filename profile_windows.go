@@ -142,7 +142,7 @@ func updateProfileUI() {
 		}
 	}
 	if hwnd != 0 {
-		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.13.5")
+		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.13.6")
 		user.NewProc("InvalidateRect").Call(hwnd,0,1)
 	}
 }
@@ -269,11 +269,16 @@ func runningGamePaths() ([]string, bool) {
 		}
 	}
 }
-func refreshGameIndicator() {
+var lastPolledGame gameRunView
+var lastPolledAction string
+func refreshGameIndicator(){pollGameIndicator(true)}
+func pollGameIndicator(force bool) {
 	if gameStatusLabel == 0 { return }
 	paths,ok := runningGamePaths()
 	state := classifyGamePaths(paths,gamePath,ok)
 	if st,e:=os.Stat(gamePath);os.IsNotExist(e)||(e==nil&&!st.Mode().IsRegular()){state=gameRunView{"Не установлена","Игра не найдена",false}}
+	if !force&&state==lastPolledGame&&lastPolledAction==currentAction{return}
+	lastPolledGame,lastPolledAction=state,currentAction
 	gameValueColor = rgb(245,194,104)
 	if state.Ready { gameValueColor = rgb(99,220,163) }
 	textSet(gameStatusLabel,state.Label)
@@ -300,6 +305,6 @@ func toggleArtwork(){
 	prefs.DisableArtwork=!old
 	if e:=persistPrefs();e!=nil{prefs.DisableArtwork=old;message(e.Error(),0x30);return}
 	artworkLabel()
-	if !prefs.DisableArtwork{requestArtwork(activeProfile.ID)}
+	if !prefs.DisableArtwork{delete(artworkLastTry,activeProfile.ID);requestArtwork(activeProfile.ID);artworkLabel()}
 	user.NewProc("RedrawWindow").Call(hwnd,0,0,0x85)
 }

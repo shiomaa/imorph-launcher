@@ -149,3 +149,24 @@ func TestSelectorAndSidebarBounds(t *testing.T){
 		}
 	}
 }
+
+func TestSettingsSectionInsets(t *testing.T){
+	for _,dpi:=range []int{96,120,144,192}{
+		for _,width:=range []int{600,820,900,1440,2560}{
+			l:=makeShellLayout(width*dpi/96,baseClientHeight*dpi/96,0,dpi).content
+			prevBottom:=-1
+			for _,section:=range settingsSections{
+				c:=l.place(section.Card)
+				if c.Y<=prevBottom{t.Fatal("overlapping sections",c)}
+				prevBottom=c.Y+c.H
+				for _,item:=range append([]uiRect{section.Heading},section.Rows...){
+					r:=l.place(item)
+					if r.X<=c.X||r.Y<=c.Y||r.X+r.W>=c.X+c.W||r.Y+r.H>=c.Y+c.H{t.Fatal("missing card padding",r,c)}
+				}
+				h:=l.place(section.Heading)
+				first:=l.place(section.Rows[0])
+				if h.Y+h.H>=first.Y{t.Fatal("heading overlaps first row",h,first)}
+			}
+		}
+	}
+}

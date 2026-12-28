@@ -7,3 +7,5 @@ This default channel trusts GitHub and the repository maintainers, and does NOT 
 Release procedure: use a successful CI build, manually test Windows, publish a versioned prerelease with the exact setup filename and SHA256SUMS.txt. Never replace a released version with different bytes. Increment the version in the launcher and installer. Do not publish original game binaries or private keys.
 
 0.12 and earlier previews require one manual installation of a newer build before the new channel can be used. The complete update handoff still needs Windows testing. Enable two-factor authentication on the repository owner account.
+
+0.13.6: automatic release discovery runs once per startup. The persistent Settings button performs a fresh check on demand. No recurring network polling or resident updater is used.

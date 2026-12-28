@@ -200,6 +200,7 @@ func setScaledFonts(scale int) {
 		if h == statusLabel {
 			f = statusFont
 		}
+		if h==behaviorSection||h==serviceSection||h==launcherUpdateHeading {f=primaryFont}
 		send.Call(h, 0x30, f, 1)
 	}
 	for _, f := range old {
@@ -214,6 +215,10 @@ func isStatusCardControl(h uintptr) bool {
 }
 
 func buttonBackdrop(h uintptr) uintptr {
+	// Owner-drawn rounded corners must blend into the card, not the window.
+	for _,c:=range settingsControls{if c==h{return rgb(34,34,48)}}
+	for _,c:=range gamePickerControls{if c==h{return rgb(34,34,48)}}
+	for _,c:=range editionPickerControls{if c==h{return rgb(34,34,48)}}
 	if h == launchBtn || h == alternateBtn || h == detailsBtn || h == siteBtn || h == discordBtn || h == foundBtn || h == pasteBtn || h == reinstallBtn {
 		return rgb(34,34,48)
 	}
@@ -260,7 +265,7 @@ func paintLauncherSurface(dc uintptr) {
 		drawSurfaceText(dc,"WORLD OF WARCRAFT",l.place(uiRect{20,48,604,23}),uiFont,rgb(223,198,150),0x8824)
 		drawSurfaceText(dc,expansionTitle(activeProfile.ID),l.place(uiRect{20,74,604,46}),expansionFont,rgb(245,245,251),0x8824)
 	}
-	if settingsOpen {fillSurface(dc,l.place(uiRect{20,49,604,288}),cardBrush,18*l.scale/100);fillSurface(dc,l.place(uiRect{20,342,604,148}),cardBrush,18*l.scale/100)}
+	if settingsOpen {for _,section:=range settingsSections{fillSurface(dc,l.place(section.Card),cardBrush,18*l.scale/100)}}
 	if gamePickerOpen{
 		height:=294
 		if editionPickerOpen{height=150}
