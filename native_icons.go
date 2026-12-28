@@ -261,7 +261,7 @@ var artworkSources=map[string][]string{
 	"mop":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/CF24DOGD5P711753133721408.png","https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/I5D8YQYY2NKM1753133661363.png"},
 	"anniversary":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/3f/3F7V2QWSSRCK1770317485433.png"},
 	"era":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/3NZ4LNMV3QK61565217358499.jpg"},
-	"titan":{"https://nie.res.netease.com/r/pic/20260724/6d3d6c4a-a206-4c98-804f-45b5d9323eb2.png"},
+	"titan":{"https://nie.res.netease.com/r/pic/20260724/6d3d6c4a-a206-4c98-804f-45b5d9323eb2.png","https://nie.res.netease.com/r/pic/20260724/0a7946e9-1670-4cd5-8f5a-7727838e7840.png"},
 }
 type artworkFrame struct {w,h int; pixels []uint32}
 type artworkResult struct{id string; frame *artworkFrame; err string; generation uint64; imported bool}

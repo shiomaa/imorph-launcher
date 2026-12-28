@@ -12,7 +12,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parent
 CORE = 'site.go view.go updateguard.go manifest.go addons.go mega.go site_links.go layout.go raster.go settings_helpers.go profiles.go selfupdate.go artwork.go'.split()
 TESTS = 'site_test.go view_test.go updateguard_test.go manifest_test.go addons_test.go mega_test.go layout_test.go raster_test.go settings_helpers_test.go profiles_test.go selfupdate_test.go artwork_test.go'.split()
-WINDOWS = 'main.go native_layout.go native_icons.go native_message.go profile_windows.go selfupdate_windows.go'.split()
+WINDOWS = 'main.go native_layout.go native_icons.go native_message.go profile_windows.go selfupdate_windows.go artwork_windows.go'.split()
 FLAGS = ['-trimpath', '-ldflags=-s -w -H=windowsgui']
 
 def run(args, cwd=ROOT, env=None):

@@ -68,8 +68,8 @@ func saveDownloadedArtwork(dir,id string,b []byte)error{
 func hasLocalArtwork(dir,id string)bool{
 	for _,ext:=range []string{".user",".jpg",".png",".jpeg",".download.jpg",".download.png",".cache"}{
 		f,e:=os.Open(filepath.Join(dir,id+ext));if e!=nil{continue}
-		b,e:=io.ReadAll(io.LimitReader(f,maxArtBytes+1));f.Close()
-		if e==nil&&decodeArtwork(b)!=nil{return true}
+		cfg,_,e:=image.DecodeConfig(io.LimitReader(f,128<<10));f.Close()
+		if e==nil&&cfg.Width>0&&cfg.Height>0&&int64(cfg.Width)*int64(cfg.Height)<=16000000{return true}
 	}
 	return false
 }

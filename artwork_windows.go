@@ -27,10 +27,10 @@ func readArtworkWindows(raw string)([]byte,error){
 		api.NewProc("InternetSetOptionW").Call(session,option,uintptr(unsafe.Pointer(&ms)),4)
 	}
 	address,_:=syscall.UTF16PtrFromString(raw)
-	headers,_:=syscall.UTF16PtrFromString("Accept: image/png,image/jpeg\r\n")
+	headers,_:=syscall.UTF16FromString("Accept: image/png,image/jpeg\r\n")
 	started:=time.Now()
 	// SECURE | NO_AUTO_REDIRECT | NO_COOKIES | NO_AUTH | NO_UI.
-	h,_,err:=api.NewProc("InternetOpenUrlW").Call(session,uintptr(unsafe.Pointer(address)),uintptr(unsafe.Pointer(headers)),^uintptr(0),0x00800000|0x00200000|0x00080000|0x00040000|0x00000200,0)
+	h,_,err:=api.NewProc("InternetOpenUrlW").Call(session,uintptr(unsafe.Pointer(address)),uintptr(unsafe.Pointer(&headers[0])),uintptr(len(headers)-1),0x00800000|0x00200000|0x00080000|0x00040000|0x00000200,0)
 	runtime.KeepAlive(address);runtime.KeepAlive(headers)
 	if h==0{return nil,fmt.Errorf("WinINet: %v",err)}
 	defer closeHandle.Call(h)
