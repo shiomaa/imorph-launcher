@@ -580,9 +580,12 @@ func artworkDownloadSummary()string{
 func refreshArtworkModal(){if artworkSummaryOpen&&modalWindow!=0&&modalBody!=0{textSet(modalBody,artworkDownloadSummary())}}
 func showArtworkDownloads(){
 	artworkSummaryOpen=true
-	c,_:=showStyledMessage("Тематические фоны\r\n\r\n"+artworkDownloadSummary(),0x40,modalChoice{243,"Повторить недостающие загрузки","Сохранённые изображения не скачиваются повторно.","refresh"})
+	choice:=modalChoice{243,"Повторить недостающие загрузки","Сохранённые изображения не скачиваются повторно.","refresh"}
+	if prefs.DisableArtwork{choice=modalChoice{244,"Включить тематические фоны","Разрешить загрузку недостающих изображений.","check"}}
+	c,_:=showStyledMessage("Тематические фоны\r\n\r\n"+artworkDownloadSummary(),0x40,choice)
 	artworkSummaryOpen=false
-	if c==243{
+	if c==244{if !setArtworkMode("original"){return}}
+	if c==243||c==244{
 		artworkPrefetchPending=nil;artworkPrefetchStarted=false;artworkPrefetchID=""
 		for _,p:=range gameProfiles{delete(artworkLastTry,p.ID);delete(artworkErrors,p.ID)}
 		applyArtworkMode()
