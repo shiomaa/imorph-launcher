@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const launcherVersion = "0.13.3"
+const launcherVersion = "0.13.4"
 const maxInstallerBytes = 32 << 20
 const maxReleaseBytes = 64 << 10
 
@@ -217,6 +217,7 @@ type githubRelease struct {
 
 func selectGitHubRelease(releases []githubRelease, current string) (launcherRelease, error) {
 	var best launcherRelease
+	newerFound:=false
 	for _, r := range releases {
 		if r.Draft || !strings.HasPrefix(r.Tag,"v") { continue }
 		version := strings.TrimPrefix(r.Tag,"v")
@@ -225,6 +226,7 @@ func selectGitHubRelease(releases []githubRelease, current string) (launcherRele
 			version = strings.TrimSuffix(version,"-beta")
 		}
 		if !launcherVersionPattern.MatchString(version) || !newerLauncherVersion(version,current) { continue }
+		newerFound=true
 		if best.Version != "" && !newerLauncherVersion(version,best.Version) { continue }
 		name := "iMorphLauncher_Setup_"+version+".exe"
 		expectedURL := githubAssetRoot+r.Tag+"/"+name
@@ -237,6 +239,7 @@ func selectGitHubRelease(releases []githubRelease, current string) (launcherRele
 			break
 		}
 	}
+	if best.Version==""&&newerFound{return best,errors.New("Новая версия опубликована, но установщик или SHA-256 не подтверждены GitHub")}
 	return best,nil
 }
 
@@ -258,4 +261,16 @@ func fetchGitHubRelease(ctx context.Context,c *http.Client) (launcherRelease,err
 	var releases []githubRelease
 	if e=json.Unmarshal(raw,&releases);e!=nil { return launcherRelease{},e }
 	return selectGitHubRelease(releases,launcherVersion)
+}
+
+func launcherUpdatePresentation(current,available string,done,failed,checking bool)(string,string){
+	label:="Проверить обновления лаунчера"
+	status:="Установлена версия "+current
+	switch {
+	case failed: return label,status+" · проверка не удалась"
+	case newerLauncherVersion(available,current): return "Обновить лаунчер до "+available,status+" · доступна "+available
+	case checking: return label,status+" · проверка…"
+	case done: return label,status+" · обновлений нет"
+	default: return label,status
+	}
 }

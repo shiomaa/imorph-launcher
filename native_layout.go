@@ -260,7 +260,7 @@ func paintLauncherSurface(dc uintptr) {
 		drawSurfaceText(dc,"WORLD OF WARCRAFT",l.place(uiRect{20,48,604,23}),uiFont,rgb(223,198,150),0x8824)
 		drawSurfaceText(dc,expansionTitle(activeProfile.ID),l.place(uiRect{20,74,604,46}),expansionFont,rgb(245,245,251),0x8824)
 	}
-	if settingsOpen {fillSurface(dc,l.place(uiRect{20,49,604,288}),cardBrush,18*l.scale/100)}
+	if settingsOpen {fillSurface(dc,l.place(uiRect{20,49,604,288}),cardBrush,18*l.scale/100);fillSurface(dc,l.place(uiRect{20,342,604,148}),cardBrush,18*l.scale/100)}
 	if gamePickerOpen{
 		height:=294
 		if editionPickerOpen{height=150}
@@ -280,6 +280,5 @@ func isLinkPanelControl(h uintptr) bool {
 	return false
 }
 func updateRowExtra() int {
-	if !settingsOpen && !gamePickerOpen && availableLauncher.Version!="" {return 48}
 	return 0
 }

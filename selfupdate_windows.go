@@ -42,6 +42,8 @@ func launcherUpdateBusy(b bool, label string) {
 }
 var availableLauncher launcherRelease
 var passiveChecking bool
+var launcherCheckDone bool
+var launcherCheckErr error
 var passiveUpdates = make(chan launcherUpdateResult,1)
 
 func readLauncherRelease() (launcherRelease,error) {
@@ -59,6 +61,7 @@ func readLauncherRelease() (launcherRelease,error) {
 func startPassiveUpdate(){
 	if passiveChecking || launcherBusy {return}
 	passiveChecking=true
+	updateLauncherControls()
 	window:=hwnd
 	go func(){
 		r,e:=readLauncherRelease()
@@ -70,16 +73,12 @@ func finishPassiveUpdate(){
 	var result launcherUpdateResult
 	select {case result=<-passiveUpdates:default:return}
 	passiveChecking=false
-	if launcherBusy || result.Err!=nil {return}
-	availableLauncher=launcherRelease{}
-	if newerLauncherVersion(result.Release.Version,launcherVersion) {
-		availableLauncher=result.Release
-		setButton(selfUpdateBtn,"Обновить лаунчер до "+availableLauncher.Version)
-	}
-	applyPanels()
+	if launcherBusy {return}
+	applyLauncherCheck(result)
+	updateLauncherControls()
 }
 func checkLauncherUpdate(){
-	if launcherBusy || downloading || refreshing || availableLauncher.Version=="" {return}
+	if launcherBusy || downloading {return}
 	launcherUpdateBusy(true,"Проверка обновления…")
 	window:=hwnd
 	go func(){
@@ -95,7 +94,9 @@ func finishLauncherUpdate() {
 	default:
 		return
 	}
-	launcherUpdateBusy(false, "Обновить лаунчер до "+availableLauncher.Version)
+	launcherUpdateBusy(false, "Проверить обновления лаунчера")
+	if !result.Download {applyLauncherCheck(result)}
+	updateLauncherControls()
 	if result.Err != nil {
 		if result.Dir != "" {
 			os.RemoveAll(result.Dir)
@@ -106,9 +107,7 @@ func finishLauncherUpdate() {
 	if !result.Download {
 		r := result.Release
 		if !newerLauncherVersion(r.Version, launcherVersion) {
-			availableLauncher=launcherRelease{}
-			applyPanels()
-			message("Новая версия лаунчера не найдена. Текущая версия: "+launcherVersion, 0x40)
+			message("Установлена актуальная версия лаунчера: "+launcherVersion, 0x40)
 			return
 		}
 		if message("Обновить лаунчер до "+r.Version+"?\r\n\r\n"+r.Notes+"\r\n\r\nНастройки, файлы игры и iMorph останутся на месте. Лаунчер перезапустится.", 0x24) != 6 {
@@ -150,4 +149,18 @@ func finishLauncherUpdate() {
 	}
 	_ = cmd.Process.Release()
 	user.NewProc("DestroyWindow").Call(hwnd)
+}
+
+func applyLauncherCheck(result launcherUpdateResult){
+	launcherCheckDone=true
+	launcherCheckErr=result.Err
+	availableLauncher=launcherRelease{}
+	if result.Err==nil && newerLauncherVersion(result.Release.Version,launcherVersion){availableLauncher=result.Release}
+}
+func updateLauncherControls(){
+	if launcherBusy{return}
+	label,status:=launcherUpdatePresentation(launcherVersion,availableLauncher.Version,launcherCheckDone,launcherCheckErr!=nil,passiveChecking)
+	setButton(selfUpdateBtn,label)
+	textSet(launcherUpdateStatus,status)
+	invalidate(launcherUpdateStatus)
 }

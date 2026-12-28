@@ -520,7 +520,7 @@ var settingsOpen, detailsOpen, linkOpen bool
 var gamePickerOpen, pickerFromSettings bool
 var gamePickerControls []uintptr
 var gameChoiceButtons [6]uintptr
-var selfUpdateBtn uintptr
+var selfUpdateBtn, launcherUpdateStatus uintptr
 var linkControls []uintptr
 var linkEdit, linkError, linkConfirmBtn, linkCancelBtn, settingsPasteBtn, settingsZipBtn uintptr
 var linkEditBrush uintptr
@@ -1246,7 +1246,7 @@ func applyPanels() {
 	for _, h := range editionPickerControls {showControl(h,gamePickerOpen&&editionPickerOpen)}
 	for _,h:=range []uintptr{profileBtn,editionSelectBtn,gameSelectCaption,editionSelectCaption}{showControl(h,!settingsOpen)}
 	showControl(info, home && detailsOpen)
-	showControl(selfUpdateBtn,home && availableLauncher.Version!="")
+	showControl(selfUpdateBtn,settingsOpen && !gamePickerOpen)
 	if settingsOpen {
 		textSet(headerLabel, "Настройки")
 	} else {
@@ -1536,7 +1536,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 		case 36:
 			toggleArtwork()
 		case 24:
-			if availableLauncher.Version!="" {checkLauncherUpdate()}
+			checkLauncherUpdate()
 		case 25:
 			reinstallFromSite()
 		case 26:
@@ -1737,7 +1737,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.3")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.4")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))
@@ -1801,7 +1801,10 @@ func main() {
 		artworkToggleBtn=child("BUTTON","",20,282,604,40,36,0x1000B)
 	settingsControls=append(settingsControls,artworkToggleBtn)
 	artworkLabel()
-	selfUpdateBtn = child("BUTTON", "",20,530,604,40,24,0x1000B)
+		launcherUpdateHeading := child("STATIC","Обновления лаунчера",32,350,580,22,0,0)
+	launcherUpdateStatus = child("STATIC","Установлена версия "+launcherVersion+" · проверка…",32,380,580,36,0,0)
+	selfUpdateBtn = child("BUTTON","Проверить обновления лаунчера",32,425,580,50,24,0x1000B)
+	settingsControls=append(settingsControls,launcherUpdateHeading,launcherUpdateStatus,selfUpdateBtn)
 	showControl(selfUpdateBtn,false)
 	for i,p:=range gameProfiles{
 		gameChoiceButtons[i]=child("BUTTON",p.Label,30,202+i*46,584,40,30+i,0x1000B)
@@ -1858,6 +1861,6 @@ func main() {
 }
 
 func canSelectWhileChecking(id uintptr)bool{
- switch id {case 7,28,21,22,23,27,11,14,30,31,32,33,34,35,8,10,29,36:return true}
+ switch id {case 7,28,21,22,23,27,11,14,30,31,32,33,34,35,8,10,29,36,24:return true}
  return false
 }

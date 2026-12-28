@@ -8,6 +8,13 @@
 - Update hosting and production signing configuration not yet provisioned.
 - Full Windows self-update testing pending.
 
+## 0.13.4 — Update accessibility
+
+- Always-visible, full-width launcher update button in Settings, independent of automatic discovery.
+- Manual checks work before the automatic check completes and report source errors.
+- Published versions with missing or unverified installer metadata are reported rather than silently treated as up to date.
+- Official publisher artwork only for built-in backgrounds; no AI-generated substitutes.
+
 ## 0.13.3 — Immersive preview
 
 - Full-window expansion artwork below native controls, cached locally with a dark overlay and a disable option.

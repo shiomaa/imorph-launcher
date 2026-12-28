@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -125,5 +126,18 @@ func TestGitHubReleaseSelection(t *testing.T) {
 	got,e:=selectGitHubRelease([]githubRelease{a,draft,foreign,b,bad,makeRelease("0.12")},"0.13.1")
 	if e!=nil || got.Version!="0.14" || got.URL!=b.Assets[0].URL {t.Fatalf("%+v %v",got,e)}
 	got,e=selectGitHubRelease([]githubRelease{draft,foreign,bad,makeRelease("0.13.1")},"0.13.1")
-	if e!=nil || got.Version!="" {t.Fatalf("invalid update: %+v %v",got,e)}
+	if e==nil || got.Version!="" {t.Fatalf("invalid update: %+v %v",got,e)}
+}
+
+func TestLauncherUpdateButtonAlwaysAvailable(t *testing.T){
+	for _,x:=range []struct{available string;done,failed,checking bool;want string}{
+		{"",false,false,false,"Проверить обновления лаунчера"},
+		{"",false,false,true,"Проверить обновления лаунчера"},
+		{"",true,true,false,"Проверить обновления лаунчера"},
+		{"",true,false,false,"Проверить обновления лаунчера"},
+		{"0.13.5",true,false,false,"Обновить лаунчер до 0.13.5"},
+	}{
+		b,s:=launcherUpdatePresentation("0.13.4",x.available,x.done,x.failed,x.checking)
+		if b!=x.want||!strings.Contains(s,"0.13.4"){t.Fatal(b,s)}
+	}
 }
