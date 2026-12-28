@@ -81,7 +81,7 @@ func arrange() {
 	if r.Right <= 0 || r.Bottom <= 0 {
 		return
 	}
-	l := makeLayout(int(r.Right), int(r.Bottom), currentExtra())
+	l := makeLayoutForDPI(int(r.Right), int(r.Bottom), currentExtra(), windowDPI(hwnd))
 	setScaledFonts(l.scale)
 	for h, base := range controlRects {
 		if h == siteBtn || h == discordBtn || h == foundBtn || h == pasteBtn {

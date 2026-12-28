@@ -3,7 +3,7 @@ package main
 // All measurements are logical client pixels at the existing system DPI.
 const minClientWidth = 600
 const baseClientHeight = 322
-const maxUIScale = 250 // percent; scales text, icons and controls together
+const maxContentWidth = 900 // preferred content width at 96 DPI
 
 type uiRect struct{ X, Y, W, H int }
 type uiLayout struct{ width, x, y, scale int }
@@ -21,12 +21,18 @@ func panelExtra(settings, details, link bool) int {
 	return 0
 }
 func makeLayout(w, h, extra int) uiLayout {
+	return makeLayoutForDPI(w, h, extra, 96)
+}
+
+func makeLayoutForDPI(w, h, extra, dpi int) uiLayout {
 	w = max(w, minClientWidth)
 	h = max(h, baseClientHeight+extra)
-	// Uniform zoom is constrained by both dimensions and the visible panel.
-	scale := min(maxUIScale, min(w*100/644, h*100/(baseClientHeight+extra)))
-	// Allow moderate extra width even when the height limits zoom.
-	cw := min(w, 644*scale*118/10000)
+	// Window resizing changes available space, not the preferred font size.
+	// Use monitor DPI as the zoom ceiling, shrinking only if a panel must fit.
+	preferred := max(1, dpi*100/96)
+	scale := min(preferred, min(w*100/644, h*100/(baseClientHeight+extra)))
+	// Grow the content column moderately; avoid full-monitor-width controls.
+	cw := min(w, maxContentWidth*scale/100)
 	return uiLayout{cw, (w - cw) / 2, (h - (baseClientHeight+extra)*scale/100) / 2, scale}
 }
 func (l uiLayout) place(r uiRect) uiRect {

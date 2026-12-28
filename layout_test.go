@@ -46,22 +46,32 @@ func TestResponsiveLayout(t *testing.T) {
 	}
 }
 
-func TestFullscreenScalesTypographyAndControls(t *testing.T) {
+func TestFullscreenKeepsReadableTypographyAndBoundedWidth(t *testing.T) {
 	small := makeLayout(644, 322, 0)
 	large := makeLayout(2560, 1380, 0)
-	if small.scale != 100 || large.scale < 200 {
+	if small.scale != 100 || large.scale != 100 {
 		t.Fatalf("unexpected scales %d %d", small.scale, large.scale)
 	}
 	button := uiRect{58, 177, 528, 47}
 	a, b := small.place(button), large.place(button)
-	if b.H < 2*a.H || b.W < 2*a.W {
-		t.Fatalf("button does not scale: %v %v", a, b)
+	if b.H != a.H || b.W <= a.W || large.width > maxContentWidth {
+		t.Fatalf("unexpected button geometry: %v %v", a, b)
 	}
-	if large.width > 2560*85/100 {
-		t.Fatal("content too wide")
+	if makeLayout(2560, 1380, 235).scale != 100 {
+		t.Fatal("settings zoomed on maximize")
 	}
-	if makeLayout(2560, 1380, 235).scale < 200 {
-		t.Fatal("settings remain tiny")
+}
+
+func TestLayoutRespectsMonitorDPI(t *testing.T) {
+	for _, dpi := range []int{96, 120, 144, 192} {
+		l := makeLayoutForDPI(2560, 1380, 200, dpi)
+		if l.scale != dpi*100/96 || l.width > maxContentWidth*dpi/96 {
+			t.Fatalf("dpi %d: %+v", dpi, l)
+		}
+		p := l.place(uiRect{20, 475, 604, 34})
+		if p.X < 0 || p.Y < 0 || p.X+p.W > 2560 || p.Y+p.H > 1380 {
+			t.Fatalf("dpi %d: out of bounds %+v", dpi, p)
+		}
 	}
 }
 
