@@ -59,3 +59,18 @@ func localMorphState(game,registered,morph string,valid,allowed bool)string{
  if allowed{return "Совместим"}
  return "Не подтверждён"
 }
+
+func updateSummary(action,game,morph string,siteOK,siteHasGame bool)(string,string){
+	if game==""{return "Сборка не определена","wait"}
+	if !siteOK{return "Не удалось проверить","wait"}
+	switch action{
+	case "launch":return "Не требуется","ready"
+	case "addon":return "Требуется обновить аддон","update"
+	case "register","details":return "Требуется проверка файлов","wait"
+	case "found":return "Найден локальный архив","update"
+	case "manualLink":return "Нужна ссылка на архив","wait"
+	case "download","site":if morph==""{return "Доступна установка","update"};return "Доступно","update"
+	}
+	if !siteHasGame{return "Ожидается новая версия","wait"}
+	return "Не подтверждено","wait"
+}

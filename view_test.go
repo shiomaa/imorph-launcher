@@ -102,3 +102,12 @@ func TestRetryLabelsDistinguishSiteFailureFromWaiting(t *testing.T){
 	if v:=viewFor("1","1","1.5.395",true,false,false,false,false);v.Button!="Повторить проверку сайта"||v.Title!="Совместимость не подтверждена"{t.Fatal(v)}
 	if v:=viewFor("2","1","1.5.395",true,false,true,false,false);v.Button!="Проверить наличие версии"{t.Fatal(v)}
 }
+
+func TestUpdateSummary(t *testing.T){
+	for _,x:=range []struct{action,game,morph string;ok,has bool;want string}{
+		{"launch","1","2",true,true,"Не требуется"},{"launch","1","2",false,false,"Не удалось проверить"},
+		{"download","1","",true,true,"Доступна установка"},{"download","1","2",true,true,"Доступно"},
+		{"manualLink","1","2",true,true,"Нужна ссылка на архив"},{"refresh","1","2",true,false,"Ожидается новая версия"},
+		{"wow","","",false,false,"Сборка не определена"},
+	}{if got,_:=updateSummary(x.action,x.game,x.morph,x.ok,x.has);got!=x.want{t.Fatal(x,got)}}
+}

@@ -19,6 +19,9 @@ var modalDiscordChoice bool
 type modalChoice struct { ID uintptr; Title, Description, Icon string }
 var modalChoices map[uintptr]modalChoice
 var modalOrder []uintptr
+var modalFieldHandles []uintptr
+var modalFieldValues []string
+type modalField struct{Label,Value string}
 
 func modalProc(h, m, w, l uintptr) uintptr {
 	switch m {
@@ -43,10 +46,14 @@ func modalProc(h, m, w, l uintptr) uintptr {
 			} else {
 				modalResult = 1
 			}
+			if l==modalYes&&len(modalFieldHandles)>0{
+				modalFieldValues=nil
+				for _,field:=range modalFieldHandles{var b [4096]uint16;user.NewProc("GetWindowTextW").Call(field,uintptr(unsafe.Pointer(&b[0])),uintptr(len(b)));modalFieldValues=append(modalFieldValues,syscall.UTF16ToString(b[:]))}
+			}
 			user.NewProc("DestroyWindow").Call(h)
 		}
 		return 0
-	case 0x138, 0x133:
+	case 0x138, 0x133, 0x134:
 		col := rgb(222, 224, 237)
 		if l == modalTitle {
 			col = modalTone
@@ -116,7 +123,8 @@ func modalChild(h uintptr, cls, label string, x, y, w, height, id int, style, fo
 	return v
 }
 
-func showStyledMessage(s string, flags uintptr, choices ...modalChoice) (uintptr, bool) {
+func showStyledMessage(s string, flags uintptr, choices ...modalChoice) (uintptr, bool) {return showNativeDialog(s,flags,choices,nil)}
+func showNativeDialog(s string, flags uintptr, choices []modalChoice, fields []modalField) (uintptr,bool){
 	if hwnd == 0 || modalWindow != 0 || backgroundBrush == 0 {
 		return 0, false
 	}
@@ -135,7 +143,8 @@ func showStyledMessage(s string, flags uintptr, choices ...modalChoice) (uintptr
 	}
 	confirm := flags&15 == 4
 	modalDiscordChoice=flags&0x2000!=0
-	defer func(){modalDiscordChoice=false;modalChoices=nil;modalOrder=nil}()
+	modalFieldValues=nil
+	defer func(){modalDiscordChoice=false;modalChoices=nil;modalOrder=nil;modalFieldHandles=nil}()
 	title, positive, negative := "iMorph Launcher", "Понятно", "Отмена"
 	modalTone = rgb(147, 181, 255)
 	switch flags & 0xf0 {
@@ -164,7 +173,8 @@ func showStyledMessage(s string, flags uintptr, choices ...modalChoice) (uintptr
 		}
 	}
 	if modalDiscordChoice {title,positive,negative="Discord","Открыть релизы","Изменить канал"}
-	if len(choices)>0{title,positive="Установка iMorph","Закрыть";confirm=false}
+	if len(choices)>0{title,positive="Установка iMorph","Закрыть";confirm=false;if head,body,ok:=strings.Cut(s,"\r\n\r\n");ok{title,s=head,body}}
+	if len(fields)>0{title,positive,negative="Привязка Discord","Сохранить","Отмена";confirm=true}
 	scale := max(100, min(175, uiScale))
 	px := func(n int) int { return n * scale / 100 }
 	modalFont, modalHeadingFont, modalButtonFont = makeModalFont(px(16), 400), makeModalFont(px(23), 700), makeModalFont(px(16), 600)
@@ -184,7 +194,7 @@ func showStyledMessage(s string, flags uintptr, choices ...modalChoice) (uintptr
 		return 0, false
 	}
 	workW, workH := int(mi.Work.Right-mi.Work.Left), int(mi.Work.Bottom-mi.Work.Top)
-	if len(choices)>0{scale=min(scale,max(55,(workH-60)*100/(160+76*len(choices))))}
+	if len(choices)>0||len(fields)>0{scale=min(scale,max(55,(workH-60)*100/(240+76*len(choices)+65*len(fields))))}
 	width := min(px(560), workW-40)
 	margin := px(24)
 	if width < 200 {
@@ -206,10 +216,10 @@ func showStyledMessage(s string, flags uintptr, choices ...modalChoice) (uintptr
 	}
 	titleH := max(px(32), measure(title, modalHeadingFont)+px(4))
 	naturalH := max(px(44), measure(s, modalFont)+px(10))
-	maxBody := max(px(48), workH-px(175)-titleH)
+	maxBody := max(px(48), workH-px(175)-titleH-px(74)*len(choices)-px(65)*len(fields))
 	bodyH := min(naturalH, maxBody)
-	choiceHeight:=0
-	if len(choices)>0{choiceHeight=len(choices)*px(74)}
+	choiceHeight:=px(65)*len(fields)
+	if len(choices)>0{choiceHeight+=len(choices)*px(74)}
 	height := margin + titleH + px(10) + bodyH + px(16) + choiceHeight + px(42) + margin
 	const style = 0x80C80000 // owned popup, caption and system menu
 	r := rect{Right: int32(width), Bottom: int32(height)}
@@ -242,6 +252,12 @@ func showStyledMessage(s string, flags uintptr, choices ...modalChoice) (uintptr
 		modalBody = modalChild(h, "STATIC", s, margin, bodyY, width-2*margin, bodyH, 0, 0x80, modalFont)
 	}
 	by := bodyY + bodyH + px(16)
+	for _,field:=range fields{
+		modalChild(h,"STATIC",field.Label,margin,by,width-2*margin,px(22),0,0x80,modalFont)
+		ed:=modalChild(h,"EDIT",field.Value,margin,by+px(25),width-2*margin,px(32),104+len(modalFieldHandles),0x810080,modalFont)
+		if ed==0{user.NewProc("DestroyWindow").Call(h);return 0,false}
+		modalFieldHandles=append(modalFieldHandles,ed);modalOrder=append(modalOrder,ed);by+=px(65)
+	}
 	if len(choices)>0{
 		modalChoices=make(map[uintptr]modalChoice)
 		for _,choice:=range choices{
@@ -261,7 +277,7 @@ func showStyledMessage(s string, flags uintptr, choices ...modalChoice) (uintptr
 		return 0, false
 	}
 	modalResult = 1
-	if len(choices)>0{modalOrder=append(modalOrder,modalYes)}
+	if len(choices)>0||len(fields)>0{modalOrder=append(modalOrder,modalYes);if modalNo!=0{modalOrder=append(modalOrder,modalNo)}}
 	if confirm {
 		modalResult = 7
 	}
@@ -272,6 +288,7 @@ func showStyledMessage(s string, flags uintptr, choices ...modalChoice) (uintptr
 	if confirm {
 		focus = modalNo
 	}
+	if len(modalFieldHandles)>0{focus=modalFieldHandles[0]}
 	user.NewProc("SetFocus").Call(focus)
 	for modalWindow != 0 {
 		var m msg
@@ -307,7 +324,7 @@ func showStyledMessage(s string, flags uintptr, choices ...modalChoice) (uintptr
 			}
 			if m.W == 13 {
 				f, _, _ := user.NewProc("GetFocus").Call()
-				if _,ok:=modalChoices[f];!ok&&f != modalYes && f != modalNo {
+				if len(fields)>0&&f!=modalNo{f=modalYes}else if _,ok:=modalChoices[f];!ok&&f != modalYes && f != modalNo {
 					f = focus
 				}
 				send.Call(f, 0xf5, 0, 0)

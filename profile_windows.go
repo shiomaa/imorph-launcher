@@ -23,6 +23,9 @@ var prefs struct {
 	Product         string
 	Editions, Paths map[string]string
 	DisableArtwork bool
+	ArtworkMode string
+	ArtworkIgnored map[string]bool
+	KeepOpen *bool
 }
 
 func initProfiles() {
@@ -44,6 +47,8 @@ func initProfiles() {
 		ed = "Base"
 	}
 	activateProfile(p, ed)
+	initArtworkPreferences()
+	if prefs.KeepOpen==nil{v:=load().KeepOpen;prefs.KeepOpen=&v}
 }
 func persistPrefs() error {
 	b, e := json.MarshalIndent(prefs, "", "  ")
@@ -120,7 +125,7 @@ func changeProfile(p gameProfile, ed string) {
 }
 func updateProfileUI() {
 	updateGameIcon(activeProfile,gamePath)
-	requestArtwork(activeProfile.ID)
+	requestSelectedArtwork()
 	artworkLabel()
 	if profileBtn != 0 {
 		setButton(profileBtn, activeProfile.Label)
@@ -142,7 +147,7 @@ func updateProfileUI() {
 		}
 	}
 	if hwnd != 0 {
-		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.14.1")
+		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.14.2")
 		user.NewProc("InvalidateRect").Call(hwnd,0,1)
 	}
 }
@@ -297,16 +302,30 @@ func pollGameIndicator(force bool) {
 	}
 }
 
+
 func artworkLabel(){
-	label:="Тематический фон"
-	if !prefs.DisableArtwork&&artworkFrames[activeProfile.ID]==nil{if artworkRequested[activeProfile.ID]{label="Фон · загрузка"}else if artworkErrors[activeProfile.ID]!=""{label="Фон · не загружен"}}
+	label:="Оформление · "+map[string]string{"original":"тематическое","global":"общее","individual":"индивидуальное","off":"без фона"}[prefs.ArtworkMode]
 	setButton(artworkToggleBtn,label)
 }
-func toggleArtwork(){
-	old:=prefs.DisableArtwork
-	prefs.DisableArtwork=!old
-	if e:=persistPrefs();e!=nil{prefs.DisableArtwork=old;message(e.Error(),0x30);return}
-	artworkLabel()
-	if !prefs.DisableArtwork{delete(artworkLastTry,activeProfile.ID);requestArtwork(activeProfile.ID);prepareDefaultArtwork();artworkLabel()}
-	user.NewProc("RedrawWindow").Call(hwnd,0,0,0x85)
+func toggleArtwork(){showArtworkMenu()}
+func keepOpenPreference()bool{if prefs.KeepOpen!=nil{return *prefs.KeepOpen};return load().KeepOpen}
+func resetLauncherPrefs(){
+	if refreshing||downloading||launcherBusy||len(artworkImporting)>0{return}
+	if message("Восстановить настройки по умолчанию?\r\n\r\nБудут возвращены Retail / Base, закрытие после запуска, тематические фоны и сервер Discord. Файлы iMorph, аддоны, пути к играм, история и сохранённые изображения останутся на месте.",0x24)!=6{return}
+	old:=prefs
+	keep:=false
+	prefs.Product=gameProfiles[0].ID
+	prefs.Editions=map[string]string{}
+	prefs.KeepOpen=&keep
+	prefs.ArtworkMode="original"
+	prefs.ArtworkIgnored=nil
+	prefs.DisableArtwork=false
+	if e:=persistPrefs();e!=nil{prefs=old;message("Настройки не изменены: "+e.Error(),0x30);return}
+	e:=resetDiscordBinding()
+	activateProfile(gameProfiles[0],"Base")
+	updateProfileUI()
+	keepLabel()
+	applyArtworkMode()
+	refresh()
+	if e!=nil{message("Настройки восстановлены, но не удалось сбросить Discord: "+e.Error(),0x30)}
 }

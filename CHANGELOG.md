@@ -1,3 +1,10 @@
+## 0.14.2 — Personalization and clearer status
+
+- Dedicated native appearance dialog with official, shared custom, per-game custom and no-image modes. Existing custom files retained. Official download progress reports real per-profile completion and supports retrying missing files.
+- Discord server/channel details, optional local name, explicit input fields and default-server reset; legacy link migration. No Discord API or automatic release reading.
+- Non-destructive settings reset keeps installed files, game paths, logs and images. Close-after-launch is now a global preference.
+- Replace ambiguous update-source status with action-specific update availability; technical source data stays in Details.
+
 ## 0.14.1 — Installation dialog
 
 - Replace the home disclosure and inline installation band with a dedicated dark native modal, descriptive action rows and explicit close action. No duplicate automatic action when the primary button already downloads.

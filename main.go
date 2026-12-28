@@ -825,10 +825,9 @@ func finishRefresh(){
 	textSet(morphStatusLabel,local)
 	morphValueColor=rgb(245,194,104)
 	if canLaunch {morphValueColor=rgb(99,220,163)} else if local=="Не установлен" {morphValueColor=rgb(125,181,250)} else if local=="Файлы не проверены" {morphValueColor=rgb(248,112,127)}
+	siteLabel,siteTone:=updateSummary(v.Action,g,s.Morph,e==nil,hasGame(r,g))
 	siteValueColor=rgb(245,194,104)
-	siteLabel:="Нет совместимой версии"
-	if g=="" {siteLabel="Сборка не определена"} else if e!=nil {siteLabel="Ошибка проверки";siteValueColor=rgb(248,112,127)} else if hasGame(r,g) {siteLabel="Версия доступна";siteValueColor=rgb(99,220,163)}
-	if e==nil&&result.cached&&g!=""{siteLabel+=" · "+result.checkedAt.Local().Format("15:04")}
+	if siteTone=="ready"{siteValueColor=rgb(99,220,163)}else if siteTone=="update"{siteValueColor=rgb(125,181,250)}
 	textSet(siteStatusLabel,siteLabel)
 	if v.Action == "launch" {
 		homeAlternatives = []uintptr{reinstallBtn, pasteBtn, foundBtn}
@@ -900,14 +899,17 @@ func browseURL(url string) bool {
 	runtime.KeepAlive(verb)
 	return ret > 32
 }
-func discordURL() string {
-	b, _ := os.ReadFile(discordLinkPath)
-	v := strings.TrimSpace(string(b))
-	if channelPattern.MatchString(v) {
-		return v
-	}
-	return discordServer
+type discordBinding struct{ URL,Name string }
+func readDiscordBinding()discordBinding{
+	b,_:=os.ReadFile(discordLinkPath)
+	var v discordBinding
+	if json.Unmarshal(b,&v)!=nil{v=discordBinding{URL:strings.TrimSpace(string(b))}}
+	if !channelPattern.MatchString(v.URL){return discordBinding{}}
+	return v
 }
+func discordURL()string{if v:=readDiscordBinding();v.URL!=""{return v.URL};return discordServer}
+func resetDiscordBinding()error{e:=os.Remove(discordLinkPath);if os.IsNotExist(e){return nil};return e}
+
 func openDiscord() {
 	v := discordURL()
 	if channelPattern.MatchString(v) {
@@ -920,9 +922,19 @@ func openDiscord() {
 	}
 }
 func discordMenu(){
-	choice,ok:=showStyledMessage("Релизы iMorph и привязка канала обновлений.",0x2044)
-	if !ok{message("Не удалось открыть меню Discord.",0x30);return}
-	switch choice{case 6:openDiscord();case 7:setDiscordChannel()}
+	v:=readDiscordBinding()
+	body:="Сервер: iMorph\r\nКанал: не выбран · по умолчанию"
+	choices:=[]modalChoice{{211,"Открыть сервер","Официальный сервер iMorph.","link"},{212,"Привязать канал","Сохранить ссылку на нужный канал.","link"}}
+	if v.URL!=""{
+		id:=filepath.Base(strings.TrimRight(v.URL,"/"))
+		name:=v.Name
+		if name==""{name="Название не указано"}else{name+=" (сохранённое название)"}
+		body="Сервер: iMorph\r\nКанал: "+name+"\r\nID: "+id
+		choices=[]modalChoice{{211,"Открыть канал","Перейти по сохранённой ссылке.","link"},{212,"Изменить канал","Изменить ссылку или название.","link"},{213,"Восстановить по умолчанию","Открывать сервер iMorph без привязки.","refresh"}}
+	}
+	choice,ok:=showStyledMessage("Discord\r\n\r\n"+body,0x40,choices...)
+	if !ok{return}
+	switch choice{case 211:openDiscord();case 212:setDiscordChannel();case 213:if e:=resetDiscordBinding();e!=nil{message(e.Error(),0x30)}else{message("Привязка сброшена. Теперь открывается сервер iMorph.",0x40)}}
 }
 
 func showAudit() {
@@ -964,42 +976,25 @@ func showAudit() {
 	}
 	message("История обновлений\r\n\r\n"+summary+"\r\n\r\nПолный журнал: "+p, 0x40)
 }
-func setDiscordChannel() {
-	if message("В Discord нажми правой кнопкой по #release-notes → Копировать ссылку на канал. Затем вернись сюда и нажми Да: я прочитаю только эту ссылку из буфера обмена.", 0x124) != 6 {
-		return
-	}
-	opened, _, _ := user.NewProc("OpenClipboard").Call(hwnd)
-	if opened == 0 {
-		message("Не удалось открыть буфер обмена.", 0x10)
-		return
-	}
-	defer user.NewProc("CloseClipboard").Call()
-	handle, _, _ := user.NewProc("GetClipboardData").Call(13)
-	if handle == 0 {
-		message("В буфере обмена нет текста.", 0x10)
-		return
-	}
-	n, _, _ := kernel.NewProc("GlobalSize").Call(handle)
-	if n < 2 || n > 65536 {
-		message("В буфере нет подходящей ссылки.", 0x10)
-		return
-	}
-	ptr, _, _ := kernel.NewProc("GlobalLock").Call(handle)
-	if ptr == 0 {
-		return
-	}
-	v := strings.TrimSpace(syscall.UTF16ToString(unsafe.Slice((*uint16)(unsafe.Pointer(ptr)), int(n/2))))
-	kernel.NewProc("GlobalUnlock").Call(handle)
-	if !channelPattern.MatchString(v) {
-		message("Нужна ссылка на канал именно сервера iMorph. Скопируй её в Discord.", 0x10)
-		return
-	}
-	if err := os.WriteFile(discordLinkPath, []byte(v), 0600); err != nil {
-		message(err.Error(), 0x10)
-		return
-	}
-	message("Ссылка сохранена. Кнопка Discord попробует открыть этот канал в приложении; при ошибке — в браузере.", 0x40)
+func setDiscordChannel(){
+	v:=readDiscordBinding()
+	result,ok:=showNativeDialog("В Discord скопируйте ссылку на нужный канал сервера iMorph. Название можно указать для удобства.",0x24,nil,[]modalField{{"Ссылка на канал",v.URL},{"Название канала (необязательно)",v.Name}})
+	if !ok||result!=6||len(modalFieldValues)!=2{return}
+	v=discordBinding{URL:strings.TrimSpace(modalFieldValues[0]),Name:strings.TrimSpace(modalFieldValues[1])}
+	if !channelPattern.MatchString(v.URL){message("Нужна ссылка на канал официального сервера iMorph.",0x30);return}
+	if len([]rune(v.Name))>80{message("Название должно содержать не более 80 символов.",0x30);return}
+	b,e:=json.Marshal(v)
+	if e==nil{e=writePreferenceFile(discordLinkPath,b)}
+	if e!=nil{message(e.Error(),0x30);return}
+	message("Канал сохранён. Название носит справочный характер; ссылка использует ID канала.",0x40)
 }
+func writePreferenceFile(path string,b []byte)error{
+	f,e:=os.CreateTemp(filepath.Dir(path),"prefs-*.tmp");if e!=nil{return e}
+	name:=f.Name();defer os.Remove(name)
+	_,e=f.Write(b);ce:=f.Close();if e==nil{e=ce};if e!=nil{return e}
+	return os.Rename(name,path)
+}
+
 func browse() { browseURL(website) }
 func pasteDownload() {
 	if downloading {
@@ -1203,7 +1198,7 @@ func installAddonOnly() {
 func setButton(h uintptr, label string) {if h==0{return};if buttonLabels[h]==label{return};buttonLabels[h] = label; textSet(h, label); invalidate(h) }
 var closeAfterLaunch bool
 func keepLabel() {
-	closeAfterLaunch=!load().KeepOpen
+	closeAfterLaunch=!keepOpenPreference()
 	setButton(keepBtn,"Закрывать после запуска")
 	invalidate(keepBtn)
 }
@@ -1367,7 +1362,7 @@ func launchChecked() {
 		return
 	}
 	_ = c.Process.Release()
-	if !s.KeepOpen {
+	if !keepOpenPreference() {
 		user.NewProc("DestroyWindow").Call(hwnd)
 	} else {
 		user.NewProc("ShowWindow").Call(hwnd, 6)
@@ -1580,7 +1575,9 @@ func wnd(h, m, w, l uintptr) uintptr {
 		case 36:
 			toggleArtwork()
 		case 37:
-			chooseArtwork()
+			showArtworkMenu()
+		case 39:
+			resetLauncherPrefs()
 		case 38:
 			message(itemGuide,0x40)
 		case 24:
@@ -1608,11 +1605,10 @@ func wnd(h, m, w, l uintptr) uintptr {
 		case 11:
 			toggleSettings()
 		case 12:
-			s := load()
-			s.KeepOpen = !s.KeepOpen
-			if e := save(s); e != nil {
-				message(e.Error(), 0x10)
-			}
+			old:=prefs.KeepOpen
+			next:=!keepOpenPreference()
+			prefs.KeepOpen=&next
+			if e:=persistPrefs();e!=nil{prefs.KeepOpen=old;message(e.Error(),0x10)}
 			keepLabel()
 		case 14:
 			toggleDetails()
@@ -1741,8 +1737,8 @@ func wnd(h, m, w, l uintptr) uintptr {
 				drawEditionCard(d,editionInfos[int(d.CtlID)-21],fg)
 			} else if d.CtlID >=30 && d.CtlID<=35 {
 				drawGameChoice(d,gameProfiles[int(d.CtlID)-30],label,fg,fill)
-			} else if d.Hwnd==keepBtn||d.Hwnd==artworkToggleBtn {
-				on:=closeAfterLaunch;if d.Hwnd==artworkToggleBtn{on=!prefs.DisableArtwork};drawSettingSwitch(d,label,fg,fill,on)
+			} else if d.Hwnd==keepBtn {
+				drawSettingSwitch(d,label,fg,fill,closeAfterLaunch)
 			} else { drawButtonContent(d,label,fg,fill) }
 
 			selectObject.Call(d.DC, oldFont)
@@ -1790,7 +1786,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.14.1")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.14.2")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))
@@ -1831,7 +1827,7 @@ func main() {
 	gameStatusLabel = child("STATIC", "Проверка…", 300, 304, 302, 22, 0, 2)
 	morphCaption = child("STATIC", "iMorph", 42, 332, 250, 22, 0, 0)
 	morphStatusLabel = child("STATIC", "Проверка…", 300, 332, 302, 22, 0, 2)
-	siteCaption=child("STATIC","Источник обновлений",42,356,250,22,0,0)
+	siteCaption=child("STATIC","Обновление iMorph",42,356,250,22,0,0)
 	siteStatusLabel=child("STATIC","Проверка…",300,356,302,22,0,2)
 	launchBtn = child("BUTTON", "Проверка…", 40, 384, 564, 46, 5, 0x1000B)
 		alternateBtn = child("BUTTON", "Установка iMorph",40,463,244,36,26,0x1000B)
@@ -1850,12 +1846,12 @@ func main() {
 	behaviorSection=settingChild("STATIC","Поведение приложения",g0.Heading,0,0)
 	keepBtn=settingChild("BUTTON","",g0.Rows[0],12,0x1000B)
 	artworkToggleBtn=settingChild("BUTTON","",g0.Rows[1],36,0x1000B)
-	artworkImportBtn:=settingChild("BUTTON","Фон из файла",g0.Rows[2],37,0x1000B)
 	serviceSection=settingChild("STATIC","Обслуживание",g1.Heading,0,0)
-	settingsControls=append(settingsControls,behaviorSection,keepBtn,artworkToggleBtn,artworkImportBtn,serviceSection,
+	settingsControls=append(settingsControls,behaviorSection,keepBtn,artworkToggleBtn,serviceSection,
 		settingChild("BUTTON","Расположение игры",g1.Rows[0],6,0x1000B),
 		settingChild("BUTTON","История обновлений",g1.Rows[1],16,0x1000B),
-		settingChild("BUTTON","Discord",g1.Rows[2],10,0x1000B))
+		settingChild("BUTTON","Discord",g1.Rows[2],10,0x1000B),
+		settingChild("BUTTON","Сброс настроек",g1.Rows[3],39,0x1000B))
 	artworkLabel()
 	launcherUpdateHeading=settingChild("STATIC","Обновления лаунчера",g2.Heading,0,0)
 	launcherUpdateStatus=settingChild("STATIC","Установлена версия "+launcherVersion+" · проверка…",g2.Rows[0],0,0)
@@ -1907,7 +1903,7 @@ func main() {
 	refreshMode(true) // a fresh compatibility request at every application start
 	user.NewProc("SetTimer").Call(hwnd,42,3000,0)
 	startPassiveUpdate() // one automatic launcher-release request per session
-	prepareDefaultArtwork()
+	applyArtworkMode()
 	var m msg
 	for {
 		v, _, _ := user.NewProc("GetMessageW").Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)

@@ -28,3 +28,18 @@ func auditSummary(raw string, limit int) string {
 	}
 	return strings.Join(out, "\r\n\r\n")
 }
+
+func backgroundMode(mode string, disabled, legacyCustom bool) string {
+	switch mode {case "original","global","individual","off":return mode}
+	if disabled{return "off"}
+	if legacyCustom{return "individual"}
+	return "original"
+}
+func artworkKey(mode,id string,available,ignored map[string]bool)string{
+	switch mode{
+	case "off":return ""
+	case "global":if available["global"]{return "global"}
+	case "individual":if available["custom-"+id]&&!ignored[id]{return "custom-"+id}
+	}
+	return id
+}

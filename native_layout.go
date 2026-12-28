@@ -252,7 +252,7 @@ func paintLauncherSurface(dc uintptr) {
 	if s.sidebar {
 		nav := uiRect{s.home.X-6,l.y,s.home.W+12,(baseClientHeight+currentExtra())*l.scale/100}
 		// Art remains below the navigation; use an opaque panel only in minimal mode.
-		if prefs.DisableArtwork || artworkFrames[activeProfile.ID]==nil{fillSurface(dc,nav,navBrush,12*l.scale/100)}
+		if prefs.DisableArtwork || artworkFrames[activeArtworkKey()]==nil{fillSurface(dc,nav,navBrush,12*l.scale/100)}
 		drawSurfaceText(dc,"iMorph",uiRect{nav.X+14,nav.Y+12,nav.W-24,32*l.scale/100},headingFont,rgb(231,231,242),0x8824)
 		drawSurfaceText(dc,"Beta "+launcherVersion,uiRect{nav.X+14,nav.Y+nav.H-34*l.scale/100,nav.W-24,22*l.scale/100},uiFont,rgb(156,152,174),0x8824)
 	}

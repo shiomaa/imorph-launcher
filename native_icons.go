@@ -64,8 +64,12 @@ func buttonIcon(h uintptr) string {
 		return "archive"
 	case 27:
 		return "home"
-	case 12,36:
+	case 12:
 		return ""
+	case 36:
+		return "file"
+	case 39:
+		return "refresh"
 	case 37:
 		return "folder"
 	case 14:
@@ -278,7 +282,10 @@ var artworkPrefetchID string
 
 func loadArtwork(id string)(image.Image,string){
 	dir:=filepath.Join(base,"Artwork")
-	for _,ext:=range []string{".user",".jpg",".png",".jpeg",".download.jpg",".download.png",".cache"}{
+	if id=="global"||strings.HasPrefix(id,"custom-"){
+		b,e:=os.ReadFile(filepath.Join(dir,customFileID(id)+".user"));if e!=nil{return nil,e.Error()};img:=decodeArtwork(b);if img==nil{return nil,"Файл изображения повреждён"};return img,""
+	}
+	for _,ext:=range []string{".jpg",".png",".jpeg",".download.jpg",".download.png",".cache"}{
 		f,e:=os.Open(filepath.Join(dir,id+ext));if e!=nil{continue}
 		b,e:=io.ReadAll(io.LimitReader(f,maxArtBytes+1));f.Close()
 		if e==nil{if img:=decodeArtwork(b);img!=nil{return img,""}}
@@ -342,15 +349,25 @@ func finishArtwork(){
 			// A successful download/decode must not throttle subsequent disk reads.
 			// The active-only frame cache may evict this frame on a profile switch.
 			delete(artworkLastTry,result.id)
-			if result.id==activeProfile.ID{artworkFrames=map[string]*artworkFrame{result.id:result.frame}}
+			if result.id==activeArtworkKey(){artworkFrames=map[string]*artworkFrame{result.id:result.frame}}
 		}
-		if result.id==activeProfile.ID{
-			textSet(info,lastDetails+"\r\nФон: "+artworkStatus(result.id))
+		if result.imported&&result.frame!=nil&&result.err==""{
+			customArtworkAvailable[result.id]=true
+			old:=prefs
+			prefs.ArtworkMode="individual";if result.id=="global"{prefs.ArtworkMode="global"}else{prefs.ArtworkIgnored=copyIgnored(prefs.ArtworkIgnored);delete(prefs.ArtworkIgnored,customFileID(result.id))}
+			prefs.DisableArtwork=false
+			if e:=persistPrefs();e!=nil{prefs=old;artworkErrors[result.id]=e.Error();message("Файл сохранён, но настройки не изменены: "+e.Error(),0x30)}
+		}
+		if result.frame==nil&&(result.id=="global"||strings.HasPrefix(result.id,"custom-"))&&!result.imported{customArtworkAvailable[result.id]=false;requestSelectedArtwork()}
+		if result.id==activeArtworkKey()&&result.frame!=nil{artworkFrames=map[string]*artworkFrame{result.id:result.frame}}
+		if result.id==activeArtworkKey()||result.imported{
+			textSet(info,lastDetails+"\r\nФон: "+artworkStatus(activeProfile.ID))
 			artworkLabel()
 			user.NewProc("RedrawWindow").Call(hwnd,0,0,0x185)
 		}
 		if result.imported&&result.err!=""{message("Не удалось сохранить фон.\r\n"+result.err,0x30)}
 		advanceArtworkPrefetch(result.id)
+		refreshArtworkModal()
 	default:
 	}
 }
@@ -365,7 +382,7 @@ var cachedArtSource *artworkFrame
 var cachedArtW,cachedArtH int
 var cachedArtPixels []uint32
 func artworkSurface(w,h int)[]uint32{
-	frame:=artworkFrames[activeProfile.ID]
+	frame:=artworkFrames[activeArtworkKey()]
 	if prefs.DisableArtwork||frame==nil||w<=0||h<=0{cachedArtSource=nil;cachedArtPixels=nil;return nil}
 	if cachedArtSource!=frame||cachedArtW!=w||cachedArtH!=h{
 		cachedArtSource=frame;cachedArtW,cachedArtH=w,h
@@ -413,6 +430,7 @@ func drawEditionSelector(d *drawItem,label string,fg,bg uintptr){
 
 func artworkStatus(id string)string{
 	if prefs.DisableArtwork{return "Выключен в настройках"}
+	if id==activeProfile.ID{id=activeArtworkKey()}
 	if artworkFrames[id]!=nil{if e:=artworkErrors[id];e!=""{return e};return "Изображение загружено"}
 	if artworkRequested[id]{return "Загрузка изображения"}
 	if e:=artworkErrors[id];e!=""{return e}
@@ -438,27 +456,117 @@ func importArtworkFile(id,path string)(*artworkFrame,error){
 	if e=os.Rename(name,filepath.Join(dir,id+".user"));e!=nil{return nil,e}
 	return makeArtworkFrame(img),nil
 }
-func chooseArtwork(){
-	id:=activeProfile.ID
-	if artworkImporting[id]{return}
-	path:=chooseFile("Изображения (*.jpg;*.jpeg;*.png)\x00*.jpg;*.jpeg;*.png\x00\x00","Фон для "+activeProfile.Label,downloads())
-	if path==""{return}
-	old:=prefs.DisableArtwork
-	prefs.DisableArtwork=false
-	if e:=persistPrefs();e!=nil{prefs.DisableArtwork=old;message(e.Error(),0x30);return}
-	artworkGeneration[id]++
-	generation:=artworkGeneration[id]
-	artworkImporting[id]=true
-	artworkRequested[id]=true
+
+var customArtworkAvailable=map[string]bool{}
+var artworkSummaryOpen bool
+func customFileID(key string)string{return strings.TrimPrefix(key,"custom-")}
+func copyIgnored(m map[string]bool)map[string]bool{n:=map[string]bool{};for k,v:=range m{n[k]=v};return n}
+func initArtworkPreferences(){
+	legacy:=false
+	for _,p:=range gameProfiles{if st,e:=os.Stat(filepath.Join(base,"Artwork",p.ID+".user"));e==nil&&st.Mode().IsRegular(){customArtworkAvailable["custom-"+p.ID]=true;legacy=true}}
+	if st,e:=os.Stat(filepath.Join(base,"Artwork","global.user"));e==nil&&st.Mode().IsRegular(){customArtworkAvailable["global"]=true}
+	prefs.ArtworkMode=backgroundMode(prefs.ArtworkMode,prefs.DisableArtwork,legacy)
+	prefs.DisableArtwork=prefs.ArtworkMode=="off"
+}
+func activeArtworkKey()string{return artworkKey(prefs.ArtworkMode,activeProfile.ID,customArtworkAvailable,prefs.ArtworkIgnored)}
+func requestSelectedArtwork(){
+	key:=activeArtworkKey()
+	if key==""{artworkFrames=map[string]*artworkFrame{};return}
+	if artworkFrames[key]==nil{artworkFrames=map[string]*artworkFrame{};requestArtwork(key)}
+}
+func applyArtworkMode(){
+	requestSelectedArtwork()
+	if !prefs.DisableArtwork{
+		requestArtwork(activeProfile.ID)
+		prepareDefaultArtwork()
+		advanceArtworkPrefetch("")
+	}
 	artworkLabel()
+	user.NewProc("RedrawWindow").Call(hwnd,0,0,0x185)
+}
+func setArtworkMode(mode string)bool{
+	if len(artworkImporting)>0{return false}
+	old:=prefs
+	prefs.ArtworkMode=mode;prefs.DisableArtwork=mode=="off"
+	if e:=persistPrefs();e!=nil{prefs=old;message(e.Error(),0x30);return false}
+	applyArtworkMode()
+	return true
+}
+func chooseArtwork(){showArtworkMenu()}
+func importArtwork(key string){
+	if len(artworkImporting)>0{return}
+	path:=chooseFile("Изображения (*.jpg;*.jpeg;*.png)\x00*.jpg;*.jpeg;*.png\x00\x00","Выбрать изображение фона",downloads())
+	if path==""{return}
+	artworkGeneration[key]++
+	generation:=artworkGeneration[key]
+	artworkImporting[key]=true;artworkRequested[key]=true
 	window:=hwnd
 	go func(){
-		frame,e:=importArtworkFile(id,path)
-		errText:=""
-		if e!=nil{errText=e.Error()}
-		artworkResults<-artworkResult{id:id,frame:frame,err:errText,generation:generation,imported:true}
+		frame,e:=importArtworkFile(customFileID(key),path)
+		errText:="";if e!=nil{errText=e.Error()}
+		artworkResults<-artworkResult{id:key,frame:frame,err:errText,generation:generation,imported:true}
 		user.NewProc("PostMessageW").Call(window,0x8013,0,0)
 	}()
+}
+func showArtworkMenu(){
+	if len(artworkImporting)>0{message("Изображение проверяется и сохраняется.",0x40);return}
+	mode:=map[string]string{"original":"Тематические фоны","global":"Общий пользовательский фон","individual":"Индивидуальные фоны","off":"Без изображения"}[prefs.ArtworkMode]
+	choice,ok:=showStyledMessage("Оформление\r\n\r\nТекущий режим: "+mode,0x40,
+		modalChoice{221,"Тематические фоны","Оригинальные изображения дополнений.","file"},
+		modalChoice{222,"Общий фон","Одно изображение для всего лаунчера.","folder"},
+		modalChoice{223,"Индивидуальные фоны","Отдельное изображение для каждой игры.","file"},
+		modalChoice{224,"Без изображения","Стандартное тёмное оформление.","close"})
+	if !ok{return}
+	switch choice{
+	case 221:if setArtworkMode("original"){showArtworkDownloads()}
+	case 222:
+		if customArtworkAvailable["global"]{
+			c,_:=showStyledMessage("Общий фон\r\n\r\nСохранённое изображение доступно.",0x40,modalChoice{225,"Использовать сохранённый","Применить для всех игр.","check"},modalChoice{226,"Выбрать изображение","Заменить пользовательский фон.","folder"})
+			if c==225{setArtworkMode("global")}else if c==226{importArtwork("global")}
+		}else{importArtwork("global")}
+	case 223:showIndividualArtwork()
+	case 224:setArtworkMode("off")
+	}
+}
+func showIndividualArtwork(){
+	var rows []modalChoice
+	for i,p:=range gameProfiles{
+		d:="Оригинальный фон"
+		if customArtworkAvailable["custom-"+p.ID]&&!prefs.ArtworkIgnored[p.ID]{d="Пользовательское изображение сохранено"}
+		rows=append(rows,modalChoice{uintptr(230+i),p.Label,d,"file"})
+	}
+	c,ok:=showStyledMessage("Индивидуальные фоны\r\n\r\nВыбор дополнения. Для остальных сохраняется оригинальный фон.",0x40,rows...)
+	if !ok||c<230||int(c-230)>=len(gameProfiles){return}
+	p:=gameProfiles[int(c-230)];key:="custom-"+p.ID
+	choices:=[]modalChoice{{240,"Выбрать изображение","Файл JPG или PNG.","folder"}}
+	if customArtworkAvailable[key]{choices=append(choices,modalChoice{241,"Использовать сохранённый","Применить пользовательское изображение.","check"},modalChoice{242,"Вернуть оригинальный фон","Сохранённый файл не удаляется.","refresh"})}
+	x,_:=showStyledMessage("Фон дополнения\r\n\r\n"+p.Label,0x40,choices...)
+	if x==240{importArtwork(key)}else if x==241||x==242{
+		old:=prefs.ArtworkIgnored;prefs.ArtworkIgnored=copyIgnored(old)
+		if x==242{prefs.ArtworkIgnored[p.ID]=true}else{delete(prefs.ArtworkIgnored,p.ID)}
+		if !setArtworkMode("individual"){prefs.ArtworkIgnored=old}
+	}
+}
+func artworkDownloadSummary()string{
+	dir:=filepath.Join(base,"Artwork")
+	var lines []string;count:=0
+	for _,p:=range gameProfiles{
+		status:="В очереди"
+		if hasLocalArtwork(dir,p.ID){status="Загружен";count++}else if artworkRequested[p.ID]{status="Загрузка…"}else if artworkErrors[p.ID]!=""{status="Не загружен"}
+		lines=append(lines,p.Short+" — "+status)
+	}
+	return fmt.Sprintf("Загружено: %d из %d\r\n\r\n",count,len(gameProfiles))+strings.Join(lines,"\r\n")
+}
+func refreshArtworkModal(){if artworkSummaryOpen&&modalWindow!=0&&modalBody!=0{textSet(modalBody,artworkDownloadSummary())}}
+func showArtworkDownloads(){
+	artworkSummaryOpen=true
+	c,_:=showStyledMessage("Тематические фоны\r\n\r\n"+artworkDownloadSummary(),0x40,modalChoice{243,"Повторить недостающие загрузки","Сохранённые изображения не скачиваются повторно.","refresh"})
+	artworkSummaryOpen=false
+	if c==243{
+		artworkPrefetchPending=nil;artworkPrefetchStarted=false;artworkPrefetchID=""
+		for _,p:=range gameProfiles{delete(artworkLastTry,p.ID);delete(artworkErrors,p.ID)}
+		applyArtworkMode()
+	}
 }
 
 

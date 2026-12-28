@@ -19,3 +19,13 @@ func TestAuditSummary(t *testing.T) {
 		t.Fatal("empty result expected")
 	}
 }
+
+func TestBackgroundModes(t *testing.T){
+	a:=map[string]bool{"global":true,"custom-retail":true}
+	for _,c:=range []struct{mode,id,want string}{
+		{"original","retail","retail"},{"global","retail","global"},{"global","forever","global"},
+		{"individual","retail","custom-retail"},{"individual","forever","forever"},{"off","retail",""},
+	}{if got:=artworkKey(c.mode,c.id,a,nil);got!=c.want{t.Fatal(c,got)}}
+	if artworkKey("individual","retail",a,map[string]bool{"retail":true})!="retail"{t.Fatal("individual reset")}
+	if backgroundMode("",false,true)!="individual"||backgroundMode("",true,true)!="off"||backgroundMode("",false,false)!="original"{t.Fatal("legacy migration")}
+}
