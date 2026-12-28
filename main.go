@@ -1082,7 +1082,7 @@ func startDownload(link, g, m string) {
 	downloadPercent = 0
 	downloadTween=progressTween{}
 	statusColor = rgb(147, 181, 255)
-	for _, b := range []uintptr{settingsBtn, homeBtn, alternateBtn, reinstallBtn, detailsBtn, siteBtn, discordBtn, foundBtn, pasteBtn, profileBtn,editionSelectBtn} {
+	for _, b := range []uintptr{settingsBtn, homeBtn, alternateBtn, reinstallBtn, detailsBtn, guideBtn, siteBtn, discordBtn, foundBtn, pasteBtn, profileBtn,editionSelectBtn} {
 		enable.Call(b, 0)
 	}
 	for _, b := range settingsControls {
@@ -1471,7 +1471,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 		downloading = false
 		downloadPercent = 0
 		cancelDownload = nil
-		for _, b := range []uintptr{settingsBtn, homeBtn, alternateBtn, reinstallBtn, detailsBtn, launchBtn, siteBtn, discordBtn, foundBtn, pasteBtn, profileBtn,editionSelectBtn} {
+		for _, b := range []uintptr{settingsBtn, homeBtn, alternateBtn, reinstallBtn, detailsBtn, guideBtn, launchBtn, siteBtn, discordBtn, foundBtn, pasteBtn, profileBtn,editionSelectBtn} {
 			enable.Call(b, 1)
 		}
 		for _, b := range settingsControls {
@@ -1917,8 +1917,8 @@ const itemGuide = "Памятка iMorph\r\n\r\n" +
 	"7 — ноги     •     8 — ступни\r\n" +
 	"9 — запястья     •     10 — кисти рук\r\n" +
 	"11, 12 — кольца     •     13, 14 — аксессуары\r\n" +
-	"15 — плащ     •     16 — правая рука\r\n" +
-	"17 — левая рука     •     18 — дальнее оружие (старые клиенты)\r\n" +
+	"15 — плащ     •     16 — основная рука\r\n" +
+	"17 — вторая рука     •     18 — дальнее оружие (старые клиенты)\r\n" +
 	"19 — гербовая накидка\r\n\r\n" +
 	"Пример: .item 1 31063 — внешний вид головы.\r\n" +
 	"Кольца и аксессуары обычно не имеют видимой модели. Поддержка отдельных слотов зависит от клиента и версии iMorph.\r\n" +
@@ -1943,6 +1943,7 @@ func startProgressTween(t *progressTween,p int){
 func visibleDownloadProgress()int{return min(downloadPercent,downloadTween.value(time.Now()))}
 func visibleLauncherProgress()int{if launcherPhase=="handoff"{return 100};return min(launcherPercent,launcherTween.value(time.Now()))}
 func tickProgressAnimation(){
+	if minimized,_,_:=user.NewProc("IsIconic").Call(hwnd);minimized!=0{downloadTween.from=downloadTween.to;launcherTween.from=launcherTween.to;user.NewProc("KillTimer").Call(hwnd,44);return}
 	now:=time.Now()
 	active:=false
 	if downloading&&downloadTween.from!=downloadTween.to{

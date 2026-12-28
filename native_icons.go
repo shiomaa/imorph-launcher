@@ -5,15 +5,11 @@ package main
 import (
 	"runtime"
 	"os"
-	"bytes"
 	"fmt"
 	"strings"
 	"image"
-	_ "image/jpeg"
-	_ "image/png"
 	"io"
 	"net/http"
-	"context"
 	"path/filepath"
 	"time"
 	"syscall"
@@ -267,7 +263,6 @@ var artworkSources=map[string][]string{
 	"era":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/3NZ4LNMV3QK61565217358499.jpg"},
 	"titan":{"https://nie.res.netease.com/r/pic/20260724/6d3d6c4a-a206-4c98-804f-45b5d9323eb2.png"},
 }
-const maxArtBytes=24<<20
 type artworkFrame struct {w,h int; pixels []uint32}
 type artworkResult struct{id string; frame *artworkFrame; err string; generation uint64; imported bool}
 var artworkResults=make(chan artworkResult,8)
@@ -278,14 +273,6 @@ var artworkErrors=map[string]string{}
 var artworkGeneration=map[string]uint64{}
 var artworkImporting=map[string]bool{}
 
-func decodeArtwork(b []byte)image.Image{
-	if len(b)==0||len(b)>maxArtBytes{return nil}
-	cfg,_,e:=image.DecodeConfig(bytes.NewReader(b))
-	if e!=nil||cfg.Width<1||cfg.Height<1||int64(cfg.Width)*int64(cfg.Height)>16000000{return nil}
-	img,_,e:=image.Decode(bytes.NewReader(b))
-	if e!=nil{return nil}
-	return img
-}
 func loadArtwork(id string)(image.Image,string){
 	dir:=filepath.Join(base,"Artwork")
 	for _,ext:=range []string{".user",".jpg",".png",".jpeg",".download.jpg",".download.png",".cache"}{
@@ -306,15 +293,7 @@ func loadArtwork(id string)(image.Image,string){
 		b,e:=readArtworkHTTP(&c,req,15*time.Second)
 		if e!=nil{problems=append(problems,"Загрузка изображения: "+e.Error());continue}
 		img:=decodeArtwork(b);if img==nil{problems=append(problems,"Формат или размер изображения не поддерживается: "+res.Header.Get("Content-Type"));continue}
-		if os.MkdirAll(dir,0755)==nil{
-			// Cache downloads separately from user overrides.
-			if f,e:=os.CreateTemp(dir,"artwork-*.tmp");e==nil{
-				name:=f.Name()
-				_,e=f.Write(b);ce:=f.Close()
-				if e==nil&&ce==nil{_,format,_:=image.DecodeConfig(bytes.NewReader(b));ext:=".png";if format=="jpeg"{ext=".jpg"};e=os.Rename(name,filepath.Join(dir,id+".download"+ext))}
-				_=os.Remove(name)
-			}
-		}
+		if e:=saveDownloadedArtwork(dir,id,b);e!=nil{return img,"Фон загружен, но не сохранён: "+e.Error()}
 		return img,""
 	}
 	if len(problems)==0{return nil,"Нет доступного оригинального изображения"}
@@ -407,7 +386,7 @@ func drawEditionSelector(d *drawItem,label string,fg,bg uintptr){
 
 func artworkStatus(id string)string{
 	if prefs.DisableArtwork{return "Выключен в настройках"}
-	if artworkFrames[id]!=nil{return "Изображение загружено"}
+	if artworkFrames[id]!=nil{if e:=artworkErrors[id];e!=""{return e};return "Изображение загружено"}
 	if artworkRequested[id]{return "Загрузка изображения"}
 	if e:=artworkErrors[id];e!=""{return e}
 	return "Ожидание загрузки"
@@ -455,27 +434,3 @@ func chooseArtwork(){
 	}()
 }
 
-// Abort only a stalled read rather than requiring the full wallpaper to arrive
-// in 12 seconds. The HTTP client separately limits each whole request.
-type artworkReadProgress struct{r io.Reader;timer *time.Timer;idle time.Duration}
-func(p artworkReadProgress)Read(b []byte)(int,error){
-	n,e:=p.r.Read(b)
-	if n>0{p.timer.Reset(p.idle)}
-	return n,e
-}
-func readArtworkHTTP(c *http.Client,req *http.Request,idle time.Duration)([]byte,error){
-	ctx,cancel:=context.WithCancel(req.Context())
-	defer cancel()
-	timer:=time.AfterFunc(idle,cancel)
-	defer timer.Stop()
-	res,e:=c.Do(req.WithContext(ctx))
-	if e!=nil{return nil,e}
-	defer res.Body.Close()
-	if res.StatusCode!=200{return nil,fmt.Errorf("HTTP %d",res.StatusCode)}
-	if res.ContentLength>maxArtBytes{return nil,fmt.Errorf("Изображение больше 24 МБ")}
-	timer.Reset(idle)
-	b,e:=io.ReadAll(io.LimitReader(artworkReadProgress{res.Body,timer,idle},maxArtBytes+1))
-	if e!=nil{return nil,e}
-	if len(b)>maxArtBytes{return nil,fmt.Errorf("Изображение больше 24 МБ")}
-	return b,nil
-}
