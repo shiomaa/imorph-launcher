@@ -5,6 +5,14 @@ package main
 import (
 	"runtime"
 	"os"
+	"bytes"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
+	"net/http"
+	"path/filepath"
+	"time"
 	"syscall"
 	"unsafe"
 )
@@ -202,21 +210,11 @@ func drawGameBanner(d *drawItem, fg,bg,edge uintptr) {
 		drawButtonContent(d,buttonLabels[d.Hwnd],fg,bg)
 		return
 	}
-	// A small geometric emblem, drawn with native vector primitives.
-	cx,cy := left+width-u(68),top+height/2
-	pen,_,_ := gdi.NewProc("CreatePen").Call(0,1,edge)
-	nullBrush,_,_ := gdi.NewProc("GetStockObject").Call(5)
-	sel := gdi.NewProc("SelectObject")
-	oldPen,_,_ := sel.Call(d.DC,pen)
-	oldBrush,_,_ := sel.Call(d.DC,nullBrush)
-	for _,radius := range []int{24,37,48} {
-		r := u(radius)
-		gdi.NewProc("Ellipse").Call(d.DC,uintptr(cx-r),uintptr(cy-r),uintptr(cx+r),uintptr(cy+r))
+	if pixels:=bannerArtwork(activeProfile.ID,width,height,scale,bg);len(pixels)>0 {
+		blitPixels(d.DC,d.Rect.Left,d.Rect.Top,int32(width),int32(height),pixels)
 	}
-	sel.Call(d.DC,oldBrush)
-	sel.Call(d.DC,oldPen)
-	gdi.NewProc("DeleteObject").Call(pen)
-	drawGameIcon(d.DC,activeProfile,cx-u(32),cy-u(32),u(64),fg,bg)
+	cx,cy:=left+width-u(68),top+height/2
+	drawGameIcon(d.DC,activeProfile,cx-u(26),cy-u(26),u(52),fg,bg)
 	title := activeProfile.Short
 	switch activeProfile.ID {
 	case "retail": title="MIDNIGHT"
@@ -229,7 +227,13 @@ func drawGameBanner(d *drawItem, fg,bg,edge uintptr) {
 	w := width-u(148)
 	drawSurfaceText(d.DC,"WORLD OF WARCRAFT",uiRect{left+u(20),top+u(9),w,u(23)},uiFont,rgb(223,198,150),0x8824)
 	drawSurfaceText(d.DC,title,uiRect{left+u(20),top+u(34),w,u(41)},statusFont,fg,0x8824)
-	drawSurfaceText(d.DC,activeEdition+"  ·  Игра и вариант",uiRect{left+u(20),top+u(83),w,u(27)},buttonFont,fg,0x8824)
+	// Explicit visible affordance, independent of decorative artwork.
+	pill:=uiRect{left+u(20),top+u(82),min(w,u(220)),u(30)}
+	pb:=brush(rgb(24,24,36))
+	fillSurface(d.DC,pill,pb,u(12))
+	gdi.NewProc("DeleteObject").Call(pb)
+	drawSurfaceText(d.DC,activeEdition+" · Игра и вариант",uiRect{pill.X+u(9),pill.Y,pill.W-u(34),pill.H},buttonFont,fg,0x8824)
+	drawNativeIcon(d.DC,"chevron",int32(pill.X+pill.W-u(25)),int32(pill.Y+u(6)),int32(u(18)),fg,rgb(24,24,36))
 }
 
 // Extract the actual icon resources from the user's installed WoW executable.
@@ -248,7 +252,15 @@ func updateGameIcon(p gameProfile,path string) {
 	name,e:=syscall.UTF16PtrFromString(path)
 	if e!=nil{return}
 	var icon uintptr
-	n,_,_:=syscall.NewLazyDLL("shell32.dll").NewProc("ExtractIconExW").Call(uintptr(unsafe.Pointer(name)),0,uintptr(unsafe.Pointer(&icon)),0,1)
+	var n uintptr
+	large:=user.NewProc("PrivateExtractIconsW")
+	if large.Find()==nil {
+		n,_,_=large.Call(uintptr(unsafe.Pointer(name)),0,128,128,uintptr(unsafe.Pointer(&icon)),0,1,0)
+	}
+	if n!=1 || icon==0 {
+		if icon!=0 {user.NewProc("DestroyIcon").Call(icon);icon=0}
+		n,_,_=syscall.NewLazyDLL("shell32.dll").NewProc("ExtractIconExW").Call(uintptr(unsafe.Pointer(name)),0,uintptr(unsafe.Pointer(&icon)),0,1)
+	}
 	runtime.KeepAlive(name)
 	if n==1 && icon!=0 {gameIcons[p.ID]=cachedGameIcon{path,icon}} else if icon!=0 {user.NewProc("DestroyIcon").Call(icon)}
 }
@@ -271,4 +283,82 @@ func drawGameChoice(d *drawItem, p gameProfile,label string,fg,bg uintptr){
 	drawGameIcon(d.DC,p,x,y,size,fg,bg)
 	left:=x+size+12*scale/100
 	drawSurfaceText(d.DC,label,uiRect{left,int(d.Rect.Top),int(d.Rect.Right)-left-8*scale/100,int(d.Rect.Bottom-d.Rect.Top)},buttonFont,fg,0x8824)
+}
+
+const midnightWallpaper="https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/GDN9FYR7YK4X1755799666389.png"
+const maxArtBytes=12<<20
+type artworkResult struct {id string; img image.Image}
+var artworkResults=make(chan artworkResult,8)
+var artworkRequested=map[string]bool{}
+var artworkImages=map[string]image.Image{}
+type artCacheEntry struct {w,h,scale int; pixels []uint32}
+var artCache=map[string]artCacheEntry{}
+
+func decodeArtwork(b []byte) image.Image {
+	if len(b)==0||len(b)>maxArtBytes{return nil}
+	cfg,_,e:=image.DecodeConfig(bytes.NewReader(b))
+	if e!=nil||cfg.Width<1||cfg.Height<1||int64(cfg.Width)*int64(cfg.Height)>12000000{return nil}
+	img,_,e:=image.Decode(bytes.NewReader(b))
+	if e!=nil{return nil}
+	return img
+}
+func loadArtwork(id string) image.Image {
+	dir:=filepath.Join(base,"Artwork")
+	for _,ext:=range []string{".jpg",".png",".jpeg"}{
+		path:=filepath.Join(dir,id+ext)
+		f,e:=os.Open(path)
+		if e!=nil{continue}
+		b,e:=io.ReadAll(io.LimitReader(f,maxArtBytes+1));f.Close()
+		if e==nil{if img:=decodeArtwork(b);img!=nil{return img}}
+	}
+	if id!="retail"{return nil}
+	c:=http.Client{Timeout:12*time.Second,CheckRedirect:func(req *http.Request,via []*http.Request)error{return http.ErrUseLastResponse}}
+	res,e:=c.Get(midnightWallpaper)
+	if e!=nil{return nil}
+	defer res.Body.Close()
+	if res.StatusCode!=200{return nil}
+	b,e:=io.ReadAll(io.LimitReader(res.Body,maxArtBytes+1))
+	if e!=nil{return nil}
+	img:=decodeArtwork(b)
+	if img!=nil&&os.MkdirAll(dir,0755)==nil{
+		// Keep local artwork local. Never replace a user-supplied image.
+		if f,e:=os.OpenFile(filepath.Join(dir,id+".png"),os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600);e==nil{_,_=f.Write(b);_=f.Close()}
+	}
+	return img
+}
+func requestArtwork(id string){
+	if artworkRequested[id]{return}
+	artworkRequested[id]=true
+	window:=hwnd
+	go func(){artworkResults<-artworkResult{id,loadArtwork(id)};user.NewProc("PostMessageW").Call(window,0x8013,0,0)}()
+}
+func finishArtwork(){
+	select{
+	case result:=<-artworkResults:
+		if result.img!=nil{artworkImages[result.id]=result.img;delete(artCache,result.id);invalidate(profileBtn)}
+	default:
+	}
+}
+func bannerArtwork(id string,w,h,scale int,bg uintptr) []uint32{
+	img:=artworkImages[id]
+	if img==nil||w<=0||h<=0||int64(w)*int64(h)>5000000{return nil}
+	if c:=artCache[id];c.w==w&&c.h==h&&c.scale==scale{return c.pixels}
+	b:=img.Bounds()
+	// Center-crop to fill banner and use a strong left-to-right dark overlay.
+	sw,sh:=b.Dx(),b.Dy()
+	cw,ch:=sw,sh
+	if int64(sw)*int64(h)>int64(sh)*int64(w){cw=sh*w/h}else{ch=sw*h/w}
+	cw,ch=max(1,cw),max(1,ch)
+	sx,sy:=b.Min.X+(sw-cw)/2,b.Min.Y+(sh-ch)/2
+	mask:=roundedPixels(w,h,float64(10*scale)/100,0,0xffffff,0,false)
+	px:=make([]uint32,w*h)
+	for y:=0;y<h;y++{for x:=0;x<w;x++{
+		r,g,b,_:=img.At(sx+x*cw/w,sy+y*ch/h).RGBA()
+		color:=uint32(r>>8)<<16|uint32(g>>8)<<8|uint32(b>>8)
+		shade:=0.83-0.46*float64(x)/float64(max(1,w-1))
+		color=mixPixel(color,0x10101a,shade)
+		px[y*w+x]=mixPixel(dibColor(rgb(24,24,36)),color,float64(mask[y*w+x]&255)/255)
+	}}
+	artCache[id]=artCacheEntry{w,h,scale,px}
+	return px
 }

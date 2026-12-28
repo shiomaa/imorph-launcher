@@ -40,29 +40,52 @@ func launcherUpdateBusy(b bool, label string) {
 		user.NewProc("SetFocus").Call(selfUpdateBtn)
 	}
 }
-func checkLauncherUpdate() {
-	if launcherBusy || downloading {
-		return
-	}
-	raw, e := os.ReadFile(launcherUpdateConfigPath)
-	useGitHub := errors.Is(e,os.ErrNotExist)
+var availableLauncher launcherRelease
+var passiveChecking bool
+var passiveUpdates = make(chan launcherUpdateResult,1)
+
+func readLauncherRelease() (launcherRelease,error) {
+	ctx,cancel:=context.WithTimeout(context.Background(),20*time.Second)
+	defer cancel()
+	raw,e:=os.ReadFile(launcherUpdateConfigPath)
+	if errors.Is(e,os.ErrNotExist) {return fetchGitHubRelease(ctx,updateHTTP())}
 	var cfg updateConfig
-	if !useGitHub {
-		if e != nil || len(raw)>8192 || json.Unmarshal(raw,&cfg)!=nil {
-			message("Не удалось прочитать настройки подписанного канала обновлений.",0x30)
-			return
-		}
-		if _,e=validateUpdateConfig(cfg);e!=nil {message(e.Error(),0x30);return}
+	if e!=nil || len(raw)>8192 || json.Unmarshal(raw,&cfg)!=nil {
+		return launcherRelease{},errors.New("Не удалось прочитать настройки подписанного канала обновлений")
 	}
-	launcherUpdateBusy(true, "Проверяем лаунчер…")
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		var r launcherRelease
-		var e error
-		if useGitHub { r,e=fetchGitHubRelease(ctx,updateHTTP()) } else { r,e=fetchLauncherRelease(ctx,updateHTTP(),cfg,time.Now()) }
-		launcherUpdates <- launcherUpdateResult{Release: r, Err: e}
-		user.NewProc("PostMessageW").Call(hwnd, 0x8010, 0, 0)
+	if _,e=validateUpdateConfig(cfg);e!=nil{return launcherRelease{},e}
+	return fetchLauncherRelease(ctx,updateHTTP(),cfg,time.Now())
+}
+func startPassiveUpdate(){
+	if passiveChecking || launcherBusy {return}
+	passiveChecking=true
+	window:=hwnd
+	go func(){
+		r,e:=readLauncherRelease()
+		passiveUpdates<-launcherUpdateResult{Release:r,Err:e}
+		user.NewProc("PostMessageW").Call(window,0x8011,0,0)
+	}()
+}
+func finishPassiveUpdate(){
+	var result launcherUpdateResult
+	select {case result=<-passiveUpdates:default:return}
+	passiveChecking=false
+	if launcherBusy || result.Err!=nil {return}
+	availableLauncher=launcherRelease{}
+	if newerLauncherVersion(result.Release.Version,launcherVersion) {
+		availableLauncher=result.Release
+		setButton(selfUpdateBtn,"Обновить лаунчер до "+availableLauncher.Version)
+	}
+	applyPanels()
+}
+func checkLauncherUpdate(){
+	if launcherBusy || downloading || refreshing || availableLauncher.Version=="" {return}
+	launcherUpdateBusy(true,"Проверка обновления…")
+	window:=hwnd
+	go func(){
+		r,e:=readLauncherRelease()
+		launcherUpdates<-launcherUpdateResult{Release:r,Err:e}
+		user.NewProc("PostMessageW").Call(window,0x8010,0,0)
 	}()
 }
 func finishLauncherUpdate() {
@@ -72,7 +95,7 @@ func finishLauncherUpdate() {
 	default:
 		return
 	}
-	launcherUpdateBusy(false, "Обновить лаунчер")
+	launcherUpdateBusy(false, "Обновить лаунчер до "+availableLauncher.Version)
 	if result.Err != nil {
 		if result.Dir != "" {
 			os.RemoveAll(result.Dir)
@@ -83,6 +106,8 @@ func finishLauncherUpdate() {
 	if !result.Download {
 		r := result.Release
 		if !newerLauncherVersion(r.Version, launcherVersion) {
+			availableLauncher=launcherRelease{}
+			applyPanels()
 			message("Новая версия лаунчера не найдена. Текущая версия: "+launcherVersion, 0x40)
 			return
 		}

@@ -8,6 +8,14 @@
 - Update hosting and production signing configuration not yet provisioned.
 - Full Windows self-update testing pending.
 
+## 0.13.2 — development preview
+
+- Removed duplicate site, manual iMorph check and always-visible launcher update actions from settings.
+- Compatibility checks run on a worker; launcher update discovery runs automatically while the app is open.
+- Reinstall uses a verified cached download link; archive replacement safeguards remain.
+- Wide-window layout, explicit game selector, larger local executable icon requests.
+- Local expansion art support and cached official Midnight wallpaper. Other expansion art is user-local until sources are verified.
+
 ## 0.13 — development preview
 
 - Preview 2: default wide layout with visible sidebar, native game banner, grouped status card and aligned status values.

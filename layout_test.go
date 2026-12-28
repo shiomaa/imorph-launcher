@@ -131,3 +131,9 @@ func TestDPIHeightConstrained(t *testing.T) {
 	l:=makeLayoutForDPI(2560,1380,200,192)
 	if l.scale>=200 || l.scale!=1380*100/(baseClientHeight+200) {t.Fatalf("expected height-constrained DPI: %+v",l)}
 }
+
+func TestWideShellUsesAvailableSpace(t *testing.T){
+	s:=makeShellLayout(850,510,0,96)
+	l:=makeShellLayout(2560,1380,0,96)
+	if l.content.width<=s.content.width || l.content.scale<=s.content.scale || l.content.scale>150 || l.content.y>40 {t.Fatalf("wide shell not responsive: %+v %+v",s,l)}
+}

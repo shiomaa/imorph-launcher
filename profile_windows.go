@@ -119,6 +119,7 @@ func changeProfile(p gameProfile, ed string) {
 }
 func updateProfileUI() {
 	updateGameIcon(activeProfile,gamePath)
+	requestArtwork(activeProfile.ID)
 	if profileBtn != 0 {
 		setButton(profileBtn, activeProfile.Label+" · "+activeEdition)
 	}
@@ -138,7 +139,7 @@ func updateProfileUI() {
 		}
 	}
 	if hwnd != 0 {
-		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.13.1")
+		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.13.2")
 	}
 }
 func gameMenu() {

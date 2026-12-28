@@ -21,7 +21,7 @@ func currentExtra() int {
 	if gamePickerOpen {
 		return 125
 	}
-	return panelExtra(settingsOpen, detailsOpen, linkOpen)
+	return panelExtra(settingsOpen, detailsOpen, linkOpen)+updateRowExtra()
 }
 func getClient(h uintptr) rect {
 	var r rect
@@ -88,6 +88,7 @@ func arrange() {
 		if h == siteBtn || h == discordBtn || h == foundBtn || h == pasteBtn || h == reinstallBtn || h == homeBtn || h == settingsBtn {
 			continue
 		}
+		if updateRowExtra()>0 && (h==info || isLinkPanelControl(h)) {base.Y+=updateRowExtra()}
 		positionControl(h, l.place(base))
 	}
 	positionControl(homeBtn, shell.home)
@@ -98,7 +99,9 @@ func arrange() {
 	if linkEdit != 0 {
 		margin := uintptr(12 * l.scale / 100)
 		send.Call(linkEdit, 0x00D3, 3, margin|(margin<<16))
-		r := l.place(controlRects[linkEdit])
+		base := controlRects[linkEdit]
+		base.Y+=updateRowExtra()
+		r := l.place(base)
 		region, _, _ := gdi.NewProc("CreateRoundRectRgn").Call(0, 0, uintptr(r.W+1), uintptr(r.H+1), uintptr(18*l.scale/100), uintptr(18*l.scale/100))
 		if region != 0 {
 			if ok, _, _ := user.NewProc("SetWindowRgn").Call(linkEdit, region, 1); ok == 0 {
@@ -252,7 +255,7 @@ func paintLauncherSurface(dc uintptr) {
 		nav := uiRect{s.home.X-6,l.y,s.home.W+12,(baseClientHeight+currentExtra())*l.scale/100}
 		fillSurface(dc,nav,navBrush,12*l.scale/100)
 		drawSurfaceText(dc,"iMorph",uiRect{nav.X+14,nav.Y+12,nav.W-24,32*l.scale/100},headingFont,rgb(231,231,242),0x8824)
-		drawSurfaceText(dc,"Beta 0.13",uiRect{nav.X+14,nav.Y+nav.H-34*l.scale/100,nav.W-24,22*l.scale/100},uiFont,rgb(156,152,174),0x8824)
+		drawSurfaceText(dc,"Beta "+launcherVersion,uiRect{nav.X+14,nav.Y+nav.H-34*l.scale/100,nav.W-24,22*l.scale/100},uiFont,rgb(156,152,174),0x8824)
 	}
 	if !settingsOpen && !gamePickerOpen {
 		fillSurface(dc,l.place(uiRect{20,190,604,310}),cardBrush,24*l.scale/100)
@@ -261,4 +264,13 @@ func paintLauncherSurface(dc uintptr) {
 		fillSurface(dc,line,dividerBrush,0)
 		gdi.NewProc("DeleteObject").Call(dividerBrush)
 	}
+}
+
+func isLinkPanelControl(h uintptr) bool {
+	for _,c:=range linkControls {if h==c {return true}}
+	return false
+}
+func updateRowExtra() int {
+	if !settingsOpen && !gamePickerOpen && availableLauncher.Version!="" {return 48}
+	return 0
 }

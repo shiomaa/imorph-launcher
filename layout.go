@@ -68,12 +68,18 @@ type shellLayout struct {
 func makeShellLayout(w, h, extra, dpi int) shellLayout {
 	dpi = max(96, dpi)
 	if w >= 820*dpi/96 {
-		nav := 154*dpi/96
-		l := makeLayoutForDPI(w-nav, h, extra, dpi)
-		l.x += nav
+		// Grow gently in large windows, bounded at 150% of monitor DPI.
+		// The sidebar stays alongside the content instead of floating as a tiny island.
+		factor:=100+min(50,max(0,(w*96/dpi-1000)/20))
+		effective:=min(dpi*factor/100,h*96/(baseClientHeight+extra))
+		effective=max(1,effective)
+		nav:=154*effective/96
+		l:=makeLayoutForDPI(w-nav,h,extra,effective)
+		l.x+=nav
+		if w*96/dpi>=1200 {l.y=max(0,min(l.y,32*dpi/96))}
 		return shellLayout{l, true,
-			uiRect{l.x-nav, l.y+58*l.scale/100, nav-12*dpi/96, 38*l.scale/100},
-			uiRect{l.x-nav, l.y+104*l.scale/100, nav-12*dpi/96, 38*l.scale/100}}
+			uiRect{l.x-nav, l.y+58*l.scale/100, nav-12*effective/96, 38*l.scale/100},
+			uiRect{l.x-nav, l.y+104*l.scale/100, nav-12*effective/96, 38*l.scale/100}}
 	}
 	l := makeLayoutForDPI(w,h,extra,dpi)
 	return shellLayout{l,false,l.place(uiRect{340,10,136,34}),l.place(uiRect{488,10,136,34})}

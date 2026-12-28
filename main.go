@@ -143,7 +143,11 @@ func wowVersion() (string, error) {
 		return "", e
 	}
 	esc := strings.ReplaceAll(gamePath, "'", "''")
-	b, e := cmdHidden("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "(Get-Item -LiteralPath '"+esc+"').VersionInfo.ProductVersion").Output()
+	ctx,cancel:=context.WithTimeout(context.Background(),8*time.Second)
+	defer cancel()
+	cmd:=exec.CommandContext(ctx,"powershell.exe","-NoProfile","-NonInteractive","-Command","(Get-Item -LiteralPath '"+esc+"').VersionInfo.ProductVersion")
+	cmd.SysProcAttr=&syscall.SysProcAttr{HideWindow:true}
+	b,e:=cmd.Output()
 	if e != nil {
 		return "", e
 	}
@@ -622,7 +626,22 @@ func showControl(h uintptr, visible bool) {
 	}
 	user.NewProc("ShowWindow").Call(h, how)
 }
+type refreshResult struct {
+	s State
+	g string
+	r []Release
+	err error
+	files, addonText, archive string
+	addonMissing bool
+	addonErr error
+}
+var refreshing bool
+var refreshResults = make(chan refreshResult,1)
+var reinstallLink,reinstallGame,reinstallMorph string
 func refresh() {
+	if refreshing || downloading || launcherBusy { return }
+	refreshing=true
+	reinstallLink,reinstallGame,reinstallMorph="","",""
 	if linkOpen {
 		closeLinkPanel()
 	}
@@ -641,14 +660,28 @@ func refresh() {
 	for _, h := range []uintptr{siteBtn, discordBtn, foundBtn, pasteBtn, reinstallBtn} {
 		showControl(h, false)
 	}
-	user.NewProc("RedrawWindow").Call(hwnd, 0, 0, 0x185)
-	s, g, r, e := verify()
+	showControl(alternateBtn,false)
+	window:=hwnd
+	go func(){
+		s,g,r,e:=verify()
+		f:=fileCheck(s)
+		at,am,ae:=addonStatus(gamePath,s.Files)
+		archive:=findZip(g,s,f=="SHA-256 совпадают")
+		refreshResults<-refreshResult{s,g,r,e,f,at,archive,am,ae}
+		user.NewProc("PostMessageW").Call(window,0x8012,0,0)
+	}()
+}
+func finishRefresh(){
+	var result refreshResult
+	select {case result=<-refreshResults: default:return}
+	refreshing=false
+	s,g,r,e:=result.s,result.g,result.r,result.err
 	displayGame := g
 	if displayGame == "" {
 		displayGame = "не определена"
 	}
 	m := s.Morph
-	files := fileCheck(s)
+	files := result.files
 	validFiles := files == "SHA-256 совпадают"
 	if m == "" {
 		m = "не зарегистрирован"
@@ -681,13 +714,13 @@ func refresh() {
 		source = "не указан"
 	}
 	lastDetails = "WoW " + activeProfile.Short + " / " + activeEdition + ":  " + displayGame + "\r\nУстановлен:  " + m + "\r\nСайт:  " + site + "\r\nФайлы:  " + files + " (" + fmt.Sprint(len(s.Files)) + ")\r\nРегистрация:  " + date + "\r\nИсточник:  " + source
-	addonText, addonMissing, addonErr := addonStatus(gamePath, s.Files)
+	addonText, addonMissing, addonErr := result.addonText,result.addonMissing,result.addonErr
 	if addonErr != nil {
 		addonText = addonErr.Error()
 	}
 	lastDetails += "\r\nАддон: " + addonText + "\r\nПапка: " + install
 	textSet(info, lastDetails)
-	foundPath = findZip(g, s, validFiles)
+	foundPath = result.archive
 	canLaunch := allowedWithHashes(s, g, r, validFiles)
 	v := viewFor(g, s.Game, s.Morph, validFiles, canLaunch, e == nil, hasGame(r, g), foundPath != "")
 	if len(s.Files) == 0 && s.Morph != "" && s.Game == g && releaseAllowed(r, g, s.Morph, s.Source) {
@@ -699,6 +732,10 @@ func refresh() {
 		v = View{"Требуется обновление аддона", "Файлы iMorph проверены. Аддон требует установки или обновления.", "Обновить аддон", "addon", "update", false, false, false}
 	}
 	downloadLink, downloadGame, downloadMorph = "", "", ""
+	if e==nil && g!="" && len(r)>0 {
+		best:=bestRelease(r,g)
+		if !best.Outdated && best.Game==g && best.BaseURL!="" {reinstallLink,reinstallGame,reinstallMorph=best.BaseURL,g,best.Morph}
+	}
 	if v.Action == "site" && e == nil && len(r) > 0 {
 		best := bestRelease(r, g)
 		if !best.Outdated && best.Game == g && best.BaseURL != "" {
@@ -1067,7 +1104,6 @@ func useZip(path string) {
 		}
 		_, missing, addonErr := addonStatus(gamePath, p.Files)
 		if addonErr == nil && missing {
-			refresh()
 			installAddonOnly()
 			return
 		}
@@ -1155,17 +1191,14 @@ func syncAlternatives() {
 }
 
 func reinstallFromSite() {
-	if downloading || launcherBusy { return }
-	if message("Переустановить iMorph с сайта? Существующие файлы будут проверены перед заменой.", 0x24) != 6 { return }
-	_,g,r,e := verify()
-	if e == nil && g != "" && len(r)>0 {
-		best := bestRelease(r,g)
-		if !best.Outdated && best.Game == g && best.BaseURL != "" {
-			startDownload(best.BaseURL,g,best.Morph)
-			return
-		}
+	if downloading || launcherBusy || refreshing { return }
+	if reinstallLink=="" {
+		browse()
+		return
 	}
-	browse()
+	// The existing archive installer independently verifies compatibility and
+	// protects files in use before replacing anything.
+	startDownload(reinstallLink,reinstallGame,reinstallMorph)
 }
 
 func goHome() {
@@ -1190,6 +1223,7 @@ func applyPanels() {
 		showControl(h, gamePickerOpen)
 	}
 	showControl(info, home && detailsOpen)
+	showControl(selfUpdateBtn,home && availableLauncher.Version!="")
 	if gamePickerOpen {
 		textSet(headerLabel, "Игра и вариант")
 	} else if settingsOpen {
@@ -1343,12 +1377,22 @@ func wnd(h, m, w, l uintptr) uintptr {
 		}
 		return 0
 	case 0x113: // WM_TIMER: read-only local game status while visible.
+		if w == 43 && !downloading && !launcherBusy { startPassiveUpdate() }
 		if w == 42 && !downloading && !launcherBusy && modalWindow == 0 && !settingsOpen && !gamePickerOpen {
 			if minimized, _, _ := user.NewProc("IsIconic").Call(hwnd); minimized == 0 { refreshGameIndicator() }
 		}
 		return 0
 	case 0x8003:
 		fitPanels(0)
+		return 0
+	case 0x8012:
+		finishRefresh()
+		return 0
+	case 0x8011:
+		finishPassiveUpdate()
+		return 0
+	case 0x8013:
+		finishArtwork()
 		return 0
 	case 0x8010:
 		finishLauncherUpdate()
@@ -1426,7 +1470,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 			}
 		}
 		shell.NewProc("DragFinish").Call(w)
-		if downloading || launcherBusy || modalWindow != 0 {
+		if refreshing || downloading || launcherBusy || modalWindow != 0 {
 			return 0
 		}
 		if path == "" {
@@ -1436,7 +1480,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 		}
 		return 0
 	case 0x111:
-		if launcherBusy || (downloading && w&0xffff != 5) {
+		if launcherBusy || (downloading && w&0xffff != 5) || (refreshing && w&0xffff != 11 && w&0xffff != 27 && w&0xffff != 14) {
 			return 0
 		}
 		switch w & 0xffff {
@@ -1451,8 +1495,6 @@ func wnd(h, m, w, l uintptr) uintptr {
 			if w>>16 == 0x300 && linkError != 0 {
 				textSet(linkError, "")
 			}
-		case 1:
-			refresh()
 		case 2:
 			useZip("")
 		case 3:
@@ -1466,7 +1508,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 		case 7:
 			gameMenu()
 		case 24:
-			checkLauncherUpdate()
+			if availableLauncher.Version!="" {checkLauncherUpdate()}
 		case 25:
 			reinstallFromSite()
 		case 26:
@@ -1617,6 +1659,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 		}
 	case 2:
 		user.NewProc("KillTimer").Call(hwnd,42)
+		user.NewProc("KillTimer").Call(hwnd,43)
 		releaseGameIcons()
 		user.NewProc("PostQuitMessage").Call(0)
 		return 0
@@ -1655,7 +1698,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.1")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.2")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))
@@ -1709,11 +1752,9 @@ func main() {
 	settingsControls = append(settingsControls, behaviorSection, keepBtn, serviceSection,
 		child("BUTTON", "Расположение игры", 20, 174, 297, 40, 6, 0x1000B),
 		child("BUTTON", "Discord", 327, 174, 297, 40, 10, 0x1000B),
-		child("BUTTON", "История обновлений", 20, 222, 297, 40, 16, 0x1000B),
-		child("BUTTON", "Сайт загрузок", 327, 222, 297, 40, 3, 0x1000B),
-		child("BUTTON", "Проверить iMorph", 20, 270, 297, 40, 1, 0x1000B))
-	selfUpdateBtn = child("BUTTON", "Обновление лаунчера", 327, 270, 297, 40, 24, 0x1000B)
-	settingsControls = append(settingsControls, selfUpdateBtn)
+		child("BUTTON", "История обновлений", 20, 222, 604, 40, 16, 0x1000B))
+	selfUpdateBtn = child("BUTTON", "",20,510,604,40,24,0x1000B)
+	showControl(selfUpdateBtn,false)
 	pickerHint := child("STATIC", "Для каждой игры сохраняются свои файлы и настройки.", 20, 56, 604, 36, 0, 0)
 	gamePickerControls = append(gamePickerControls, pickerHint)
 	for i, p := range gameProfiles {
@@ -1763,6 +1804,8 @@ func main() {
 	user.NewProc("UpdateWindow").Call(hwnd)
 	refresh()
 	user.NewProc("SetTimer").Call(hwnd,42,3000,0)
+	user.NewProc("SetTimer").Call(hwnd,43,600000,0)
+	startPassiveUpdate()
 	var m msg
 	for {
 		v, _, _ := user.NewProc("GetMessageW").Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
