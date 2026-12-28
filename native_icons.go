@@ -69,7 +69,7 @@ func buttonIcon(h uintptr) string {
 	case 36:
 		return "file"
 	case 39:
-		return "refresh"
+		return "reset"
 	case 37:
 		return "folder"
 	case 14:
@@ -149,6 +149,10 @@ func drawNativeIcon(dc uintptr, kind string, x, y, size int32, color, bg uintptr
 	case "close":
 		line(5, 5, 19, 19)
 		line(5, 19, 19, 5)
+	case "reset":
+		// Single counter-clockwise arrow, distinct from sync/recheck.
+		line(7, 19, 11, 21, 15, 21, 19, 18, 21, 14, 21, 10, 19, 6, 15, 3, 11, 3, 7, 5, 3, 10)
+		line(3, 4, 3, 10, 9, 10)
 	case "refresh":
 		line(20, 10, 20, 5, 15, 2, 9, 2, 4, 6, 3, 11)
 		line(15, 10, 20, 10, 20, 4)
@@ -513,15 +517,17 @@ func showArtworkMenu(){
 	if len(artworkImporting)>0{message("Изображение проверяется и сохраняется.",0x40);return}
 	for {
 		icon:=func(mode,base string)string{if prefs.ArtworkMode==mode{return "selected:"+base};return base}
+		description:="Оригинальные изображения дополнений."
+		if prefs.ArtworkMode=="original"{description=fmt.Sprintf("%d из %d загружено · статус загрузки",localArtworkCount(),len(gameProfiles))}
 		choice,ok:=showStyledMessage("Оформление\r\n\r\nТекущий режим: "+artworkModeLabel(prefs.ArtworkMode),0x40,
-			modalChoice{221,artworkModeLabel("original"),"Оригинальные изображения дополнений.",icon("original","file")},
+			modalChoice{221,artworkModeLabel("original"),description,icon("original","file")},
 			modalChoice{222,artworkModeLabel("global"),"Одно изображение для всего лаунчера.",icon("global","folder")},
 			modalChoice{223,artworkModeLabel("individual"),"Отдельное изображение для каждой игры.",icon("individual","file")},
-			modalChoice{224,artworkModeLabel("off"),"Стандартное тёмное оформление.",icon("off","close")},
-			modalChoice{227,"Загрузка тематических фонов","Статус изображений и повторная загрузка.","download"})
+			modalChoice{224,artworkModeLabel("off"),"Стандартное тёмное оформление.",icon("off","close")})
 		if !ok{return}
 		switch choice{
-		case 221:setArtworkMode("original")
+		case 221:
+			if prefs.ArtworkMode=="original"{showArtworkDownloads()}else{setArtworkMode("original")}
 		case 222:
 			if customArtworkAvailable["global"]{
 				c,_:=showStyledMessage("Общий фон\r\n\r\nСохранённое изображение доступно.",0x40,modalChoice{225,"Использовать сохранённый","Применить для всех игр.","check"},modalChoice{226,"Выбрать изображение","Заменить пользовательский фон.","folder"})
@@ -529,7 +535,6 @@ func showArtworkMenu(){
 			}else{importArtwork("global");return}
 		case 223:if showIndividualArtwork(){return}
 		case 224:setArtworkMode("off")
-		case 227:showArtworkDownloads()
 		default:return
 		}
 	}
@@ -550,7 +555,7 @@ func showIndividualArtwork()bool{
 		choices:=[]modalChoice{{240,"Выбрать изображение","Файл JPG или PNG.","folder"}}
 		if saved{
 			choices=append(choices,modalChoice{241,"Использовать сохранённый","Применить пользовательское изображение.","check"})
-			if !ignored{choices=append(choices,modalChoice{242,"Вернуть оригинальный фон","Только для этой игры. Свой файл сохранится.","refresh"})}
+			if !ignored{choices=append(choices,modalChoice{242,"Вернуть оригинальный фон","Только для этой игры. Свой файл сохранится.","reset"})}
 		}
 		x,_:=showStyledMessage("Фон дополнения\r\n\r\n"+p.Label+"\r\n"+individualArtworkLabel(saved,ignored),0x40,choices...)
 		if x==240{importArtwork(key);return true}
@@ -566,6 +571,11 @@ func showIndividualArtwork()bool{
 			}
 		}
 	}
+}
+func localArtworkCount()int{
+	dir:=filepath.Join(base,"Artwork");count:=0
+	for _,p:=range gameProfiles{if hasLocalArtwork(dir,p.ID){count++}}
+	return count
 }
 func artworkDownloadSummary()string{
 	dir:=filepath.Join(base,"Artwork")

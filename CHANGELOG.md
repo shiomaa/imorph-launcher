@@ -1,3 +1,8 @@
+## 0.14.4 — Streamlined appearance controls
+
+- Merge thematic mode selection and download status into one row. First selection applies original images and retains the visible check mark; opening the active row shows download status and retry. Remove the duplicate row.
+- Use a single counter-clockwise reset glyph for restoring settings, Discord binding and original per-game artwork; retain the sync glyph for actual checks and download retry.
+
 ## 0.14.3 — Appearance clarity
 
 - Use identical mode names in Settings and Appearance; highlight the applied mode with a check mark. Selecting thematic or no-image mode returns to the choices with the active state visible; download status is a separate action.
