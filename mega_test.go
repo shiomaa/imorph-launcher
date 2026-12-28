@@ -165,12 +165,28 @@ func TestSiteBaseLinks(t *testing.T) {
 func TestCurrentEditionLinksBeforeHistory(t *testing.T) {
 	card:=`<h5>Retail</h5><p>WoW `+fixtureGame+` · iMorph v`+fixtureMorph+`</p>`
 	start:=strings.Index(fixtureLink,"/file/")+len("/file/")
-	other:=fixtureLink[:start]+"ABCDEFGH"+fixtureLink[start+8:]
+	other:=fixtureLink[:start]+"IJKLMNOP"+fixtureLink[start+8:]
 	anchor:=func(ed,link string)string{return `<a href="`+link+`">`+ed+`</a>`}
 	for _,ed:=range []string{"Base","Net","Menu"}{
 		page:=card+anchor(ed,fixtureLink)+card+anchor(ed,other)
 		if got:=siteEditionLink(page,"Retail",ed,fixtureGame,fixtureMorph);got!=fixtureLink{t.Fatal(ed,got)}
 		if got:=siteEditionLink(card+anchor(ed,fixtureLink)+anchor(ed,other),"Retail",ed,fixtureGame,fixtureMorph);got!=""{t.Fatal("ambiguous card",ed)}
 		if got:=siteEditionLink(card+anchor("wrong",fixtureLink)+card+anchor(ed,other),"Retail",ed,fixtureGame,fixtureMorph);got!=""{t.Fatal("unexpected fallback to history",ed)}
+	}
+}
+
+func TestEditionLinksDoNotMix(t *testing.T){
+	card:=`<h5>Retail</h5><p>WoW `+fixtureGame+` · iMorph v`+fixtureMorph+`</p>`
+	ids:=[]string{"ABCDEFGH","IJKLMNOP","QRSTUVWX"}
+	names:=[]string{"Base","Net","Menu"}
+	start:=strings.Index(fixtureLink,"/file/")+len("/file/")
+	links:=map[string]string{}
+	for i,ed:=range names{
+		link:=fixtureLink[:start]+ids[i]+fixtureLink[start+8:]
+		links[ed]=link
+		card+=`<a href="`+link+`">`+ed+`</a>`
+	}
+	for _,ed:=range names{
+		if got:=siteEditionLink(card,"Retail",ed,fixtureGame,fixtureMorph);got!=links[ed]{t.Fatal(ed,got)}
 	}
 }
