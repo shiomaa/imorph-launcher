@@ -338,7 +338,12 @@ func finishArtwork(){
 		delete(artworkRequested,result.id)
 		delete(artworkImporting,result.id)
 		artworkErrors[result.id]=result.err
-		if result.frame!=nil&&result.id==activeProfile.ID{artworkFrames=map[string]*artworkFrame{result.id:result.frame}}
+		if result.frame!=nil{
+			// A successful download/decode must not throttle subsequent disk reads.
+			// The active-only frame cache may evict this frame on a profile switch.
+			delete(artworkLastTry,result.id)
+			if result.id==activeProfile.ID{artworkFrames=map[string]*artworkFrame{result.id:result.frame}}
+		}
 		if result.id==activeProfile.ID{
 			textSet(info,lastDetails+"\r\nФон: "+artworkStatus(result.id))
 			artworkLabel()
