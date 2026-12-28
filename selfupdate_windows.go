@@ -35,6 +35,7 @@ type launcherUpdateResult struct {
 // Keep the top-level window enabled, including its non-client controls.
 func setLauncherPhase(phase,label string){
 	launcherPhase=phase
+	if phase=="download"{launcherTween=progressTween{}}
 	launcherBusy=phase!=""
 	setButton(selfUpdateBtn,label)
 	for _,h:=range append(append([]uintptr{},settingsControls...),homeBtn,settingsBtn){
@@ -53,6 +54,7 @@ func cancelLauncherOperation(){
 func launcherProgress(percent int){
 	if launcherPhase!="download"||percent<=launcherPercent{return}
 	launcherPercent=min(100,percent)
+	animateLauncherProgress(launcherPercent)
 	if launcherPercent==100{
 		setButton(selfUpdateBtn,"Проверка установщика · 100%")
 		textSet(launcherUpdateStatus,"Загрузка завершена · проверка SHA-256")

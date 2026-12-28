@@ -54,3 +54,9 @@ func TestProgressRaster(t *testing.T) {
 		}
 	}
 }
+
+func TestSmoothProgress(t *testing.T){
+	last:=20
+	for ms:=0;ms<=150;ms++{v:=smoothProgress(20,83,ms,150);if v<last||v>83{t.Fatal(v,last)};last=v}
+	if last!=83||smoothProgress(0,90,0,150)!=0||smoothProgress(0,90,150,150)!=90{t.Fatal("endpoints")}
+}

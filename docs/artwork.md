@@ -21,3 +21,5 @@ Publisher pages:
 0.13.5: Midnight and Forever have additional official publisher media fallbacks. If downloads fail, Details reports HTTP/network/format errors and the active home page retries at most once per 30 seconds. Local JPEG/PNG overrides remain available; no AI assets are used.
 
 0.13.8: Settings > Фон из файла imports a local JPG/PNG for the currently selected game. The validated file is copied to Artwork/<profile>.user and takes priority over cached web art. It is not uploaded or distributed. The network timeout is 45 seconds per attempt; no recurring network timer is added.
+
+0.13.9: automatic publisher downloads are saved as Artwork/<profile>.download.png or .download.jpg, and loaded locally on subsequent starts. Legacy .cache files still work. Only the selected profile is requested, avoiding bulk downloads while playing. 60-second request cap and 15-second no-data timeout. Official Midnight source: https://news.blizzard.com/en-us/article/24229031/midnight-expansion-information-wrapped-up (1920×1080 links).

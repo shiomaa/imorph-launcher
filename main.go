@@ -540,7 +540,7 @@ var detailsBtn, siteBtn, checkSettingsBtn uintptr
 var homeBtn, alternateBtn, reinstallBtn, gameStatusLabel, morphStatusLabel uintptr
 var editionSelectBtn, gameSelectCaption, editionSelectCaption, siteCaption, siteStatusLabel uintptr
 var editionPickerControls []uintptr
-var artworkToggleBtn uintptr
+var artworkToggleBtn, guideBtn uintptr
 var editionPickerOpen bool
 var siteValueColor uintptr
 var alternativesOpen bool
@@ -1080,6 +1080,7 @@ func startDownload(link, g, m string) {
 	downloading = true
 	downloadCancelled = false
 	downloadPercent = 0
+	downloadTween=progressTween{}
 	statusColor = rgb(147, 181, 255)
 	for _, b := range []uintptr{settingsBtn, homeBtn, alternateBtn, reinstallBtn, detailsBtn, siteBtn, discordBtn, foundBtn, pasteBtn, profileBtn,editionSelectBtn} {
 		enable.Call(b, 0)
@@ -1226,9 +1227,9 @@ func syncAlternatives() {
 			showControl(h,home)
 		}
 	}
-	label := "Другие способы установки"
-	if currentAction == "launch" { label = "Переустановка iMorph" }
-	if alternativesOpen { label = "Скрыть способы установки" }
+	label := "Установка iMorph"
+	if currentAction == "launch" { label = "Переустановка" }
+	if alternativesOpen { label = "Скрыть способы" }
 	setButton(alternateBtn,label)
 	showControl(alternateBtn,home && len(homeAlternatives)>0)
 	arrange()
@@ -1255,7 +1256,7 @@ func goHome() {
 
 func applyPanels() {
 	home := !settingsOpen && !gamePickerOpen
-	for _, h := range []uintptr{statusLabel, foundLabel, launchBtn, detailsBtn, gameStatusLabel, morphStatusLabel, gameCaption, morphCaption,siteCaption,siteStatusLabel} {
+	for _, h := range []uintptr{statusLabel, foundLabel, launchBtn, detailsBtn, gameStatusLabel, morphStatusLabel, gameCaption, morphCaption,siteCaption,siteStatusLabel,guideBtn} {
 		showControl(h, home)
 	}
 	syncAlternatives()
@@ -1278,7 +1279,7 @@ func applyPanels() {
 	invalidate(homeBtn)
 	invalidate(settingsBtn)
 	if detailsOpen {
-		setButton(detailsBtn, "Скрыть подробности")
+		setButton(detailsBtn, "Скрыть")
 	} else {
 		setButton(detailsBtn, "Подробнее")
 	}
@@ -1421,7 +1422,8 @@ func wnd(h, m, w, l uintptr) uintptr {
 			arrange()
 		}
 		return 0
-	case 0x113: // WM_TIMER: read-only local game status while visible.
+	case 0x113: // WM_TIMER: local status and short progress interpolation.
+		if w==44{tickProgressAnimation();return 0}
 		if w == 42 && !downloading && !launcherBusy && modalWindow == 0 && !settingsOpen && !gamePickerOpen {
 			if minimized, _, _ := user.NewProc("IsIconic").Call(hwnd); minimized == 0 {pollGameIndicator(false)}
 		}
@@ -1447,6 +1449,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 	case 0x8001:
 		if downloading && !downloadCancelled {
 			downloadPercent = max(downloadPercent, min(100, int(w)))
+			animateDownloadProgress(downloadPercent)
 			if downloadPercent == 100 {
 				textSet(statusLabel, "Проверяем загрузку")
 				textSet(foundLabel, "Проверяем целостность скачанного архива…")
@@ -1564,6 +1567,8 @@ func wnd(h, m, w, l uintptr) uintptr {
 			toggleArtwork()
 		case 37:
 			chooseArtwork()
+		case 38:
+			message(itemGuide,0x40)
 		case 24:
 			checkLauncherUpdate()
 		case 25:
@@ -1703,10 +1708,10 @@ func wnd(h, m, w, l uintptr) uintptr {
 				if d.State&1 != 0 {
 					progress = rgb(95, 65, 164)
 				}
-				pixels = roundedProgressPixels(int(width), int(height), radius, dibColor(back), dibColor(fill), dibColor(progress), dibColor(edge), focus, downloadPercent)
+				pixels = roundedProgressPixels(int(width), int(height), radius, dibColor(back), dibColor(fill), dibColor(progress), dibColor(edge), focus, visibleDownloadProgress())
 			} else if d.Hwnd==selfUpdateBtn && (launcherPhase=="download"||launcherPhase=="handoff"||launcherPhase=="cancelling") {
 				fill=rgb(59,43,99)
-				pixels=roundedProgressPixels(int(width),int(height),radius,dibColor(back),dibColor(fill),dibColor(rgb(112,75,190)),dibColor(edge),focus,launcherPercent)
+				pixels=roundedProgressPixels(int(width),int(height),radius,dibColor(back),dibColor(fill),dibColor(rgb(112,75,190)),dibColor(edge),focus,visibleLauncherProgress())
 				fg=rgb(231,231,242)
 			} else {
 				pixels = roundedPixels(int(width), int(height), radius, dibColor(back), dibColor(fill), dibColor(edge), focus)
@@ -1733,6 +1738,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 		}
 	case 2:
 		user.NewProc("KillTimer").Call(hwnd,42)
+		user.NewProc("KillTimer").Call(hwnd,44)
 		releaseGameIcons()
 		user.NewProc("PostQuitMessage").Call(0)
 		return 0
@@ -1771,7 +1777,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.8")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.13.9")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))
@@ -1816,8 +1822,9 @@ func main() {
 	siteCaption=child("STATIC","Источник обновлений",42,356,250,22,0,0)
 	siteStatusLabel=child("STATIC","Проверка…",300,356,302,22,0,2)
 	launchBtn = child("BUTTON", "Проверка…", 40, 384, 564, 46, 5, 0x1000B)
-	alternateBtn = child("BUTTON", "Другие способы установки", 40, 439, 350, 32, 26, 0x1000B)
-	detailsBtn = child("BUTTON", "Подробнее", 404, 439, 200, 32, 14, 0x1000B)
+		alternateBtn = child("BUTTON", "Установка iMorph",40,439,260,32,26,0x1000B)
+	detailsBtn = child("BUTTON","Подробнее",310,439,145,32,14,0x1000B)
+	guideBtn = child("BUTTON","Памятка",465,439,139,32,38,0x1000B)
 	siteBtn = child("BUTTON", "Сайт загрузок", 20, 478, 180, 34, 3, 0x1000B)
 	discordBtn = child("BUTTON", "Релизы в Discord", 218, 478, 180, 34, 8, 0x1000B)
 	foundBtn = child("BUTTON", "Из ZIP-архива", 416, 478, 180, 34, 9, 0x1000B)
@@ -1898,6 +1905,53 @@ func main() {
 }
 
 func canSelectWhileChecking(id uintptr)bool{
- switch id {case 7,28,21,22,23,27,11,14,30,31,32,33,34,35,8,10,29,36,37,24:return true}
+ switch id {case 7,28,21,22,23,27,11,14,30,31,32,33,34,35,8,10,29,36,37,38,24:return true}
  return false
+}
+
+const itemGuide = "Памятка iMorph\r\n\r\n" +
+	"Формат: .item <слот> <ID предмета>\r\n" +
+	"1 — голова     •     2 — шея\r\n" +
+	"3 — плечи     •     4 — рубашка\r\n" +
+	"5 — грудь     •     6 — пояс\r\n" +
+	"7 — ноги     •     8 — ступни\r\n" +
+	"9 — запястья     •     10 — кисти рук\r\n" +
+	"11, 12 — кольца     •     13, 14 — аксессуары\r\n" +
+	"15 — плащ     •     16 — правая рука\r\n" +
+	"17 — левая рука     •     18 — дальнее оружие (старые клиенты)\r\n" +
+	"19 — гербовая накидка\r\n\r\n" +
+	"Пример: .item 1 31063 — внешний вид головы.\r\n" +
+	"Кольца и аксессуары обычно не имеют видимой модели. Поддержка отдельных слотов зависит от клиента и версии iMorph.\r\n" +
+	"Номера слотов: Warcraft Wiki / InventorySlotID."
+
+type progressTween struct{from,to int;started time.Time}
+var downloadTween,launcherTween progressTween
+func (p progressTween) value(now time.Time)int{return smoothProgress(p.from,p.to,int(now.Sub(p.started)/time.Millisecond),150)}
+func (p *progressTween) retarget(to int,now time.Time){p.from=p.value(now);p.to=to;p.started=now}
+func progressMotionAllowed()bool{
+	var enabled uint32
+	ok,_,_:=user.NewProc("SystemParametersInfoW").Call(0x1042,0,uintptr(unsafe.Pointer(&enabled)),0)
+	return ok!=0&&enabled!=0
+}
+func animateDownloadProgress(p int){startProgressTween(&downloadTween,p)}
+func animateLauncherProgress(p int){startProgressTween(&launcherTween,p)}
+func startProgressTween(t *progressTween,p int){
+	if !progressMotionAllowed(){*t=progressTween{from:p,to:p};return}
+	t.retarget(p,time.Now())
+	user.NewProc("SetTimer").Call(hwnd,44,16,0)
+}
+func visibleDownloadProgress()int{return min(downloadPercent,downloadTween.value(time.Now()))}
+func visibleLauncherProgress()int{if launcherPhase=="handoff"{return 100};return min(launcherPercent,launcherTween.value(time.Now()))}
+func tickProgressAnimation(){
+	now:=time.Now()
+	active:=false
+	if downloading&&downloadTween.from!=downloadTween.to{
+		invalidate(launchBtn)
+		if now.Sub(downloadTween.started)<150*time.Millisecond{active=true}else{downloadTween.from=downloadTween.to}
+	}
+	if launcherPhase=="download"&&launcherTween.from!=launcherTween.to{
+		invalidate(selfUpdateBtn)
+		if now.Sub(launcherTween.started)<150*time.Millisecond{active=true}else{launcherTween.from=launcherTween.to}
+	}
+	if !active{user.NewProc("KillTimer").Call(hwnd,44)}
 }

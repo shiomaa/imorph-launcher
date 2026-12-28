@@ -219,7 +219,7 @@ func buttonBackdrop(h uintptr) uintptr {
 	for _,c:=range settingsControls{if c==h{return rgb(34,34,48)}}
 	for _,c:=range gamePickerControls{if c==h{return rgb(34,34,48)}}
 	for _,c:=range editionPickerControls{if c==h{return rgb(34,34,48)}}
-	if h == launchBtn || h == alternateBtn || h == detailsBtn || h == siteBtn || h == discordBtn || h == foundBtn || h == pasteBtn || h == reinstallBtn {
+	if h == launchBtn || h == alternateBtn || h == detailsBtn || h==guideBtn || h == siteBtn || h == discordBtn || h == foundBtn || h == pasteBtn || h == reinstallBtn {
 		return rgb(34,34,48)
 	}
 	if h == homeBtn || h == settingsBtn {

@@ -8,6 +8,13 @@
 - Update hosting and production signing configuration not yet provisioned.
 - Full Windows self-update testing pending.
 
+## 0.13.9 — Reference and motion polish
+
+- Offline equipment-slot quick reference on the main screen. No commands are sent to WoW.
+- Automatic official artwork downloads on first use of each game, saved with their actual image extensions; legacy caches and manual overrides remain readable.
+- Limit individual art requests to 60 seconds and abort after 15 seconds without data; no recurring polling or background service.
+- Short eased progress-fill transitions for both downloads, with true byte-based percentage and Windows reduced-motion preference respected.
+
 ## 0.13.8 — Artwork offline import
 
 - Increase the artwork transfer timeout from 12 to 45 seconds per request, independently of compatibility and update checks.

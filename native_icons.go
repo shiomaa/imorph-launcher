@@ -13,6 +13,7 @@ import (
 	_ "image/png"
 	"io"
 	"net/http"
+	"context"
 	"path/filepath"
 	"time"
 	"syscall"
@@ -73,6 +74,8 @@ func buttonIcon(h uintptr) string {
 		return "folder"
 	case 14:
 		return "info"
+	case 38:
+		return "file"
 	case 15:
 		return "refresh"
 	case 16:
@@ -257,7 +260,7 @@ func drawGameChoice(d *drawItem, p gameProfile,label string,fg,bg uintptr){
 
 
 var artworkSources=map[string][]string{
-	"retail":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/GDN9FYR7YK4X1755799666389.png","https://bnetcmsus-a.akamaihd.net/cms/blog_thumbnail/33/333FZSZTWBKX1755721739173.png","https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/DPOF74PRSLRG1756855683626.png"},
+	"retail":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/GDN9FYR7YK4X1755799666389.png","https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/AZNVF42KU9BY1756855683235.png","https://bnetcmsus-a.akamaihd.net/cms/blog_thumbnail/33/333FZSZTWBKX1755721739173.png","https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/DPOF74PRSLRG1756855683626.png"},
 	"forever":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/t2/T2J3BJNES7241793235431765.png","https://bnetcmsus-a.akamaihd.net/cms/blog_thumbnail/vi/VI9AY6LNA97H1790051485653.png"},
 	"mop":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/I5D8YQYY2NKM1753133661363.png"},
 	"anniversary":{"https://bnetcmsus-a.akamaihd.net/cms/content_entry_media/3f/3F7V2QWSSRCK1770317485433.png"},
@@ -285,12 +288,12 @@ func decodeArtwork(b []byte)image.Image{
 }
 func loadArtwork(id string)(image.Image,string){
 	dir:=filepath.Join(base,"Artwork")
-	for _,ext:=range []string{".user",".jpg",".png",".jpeg",".cache"}{
+	for _,ext:=range []string{".user",".jpg",".png",".jpeg",".download.jpg",".download.png",".cache"}{
 		f,e:=os.Open(filepath.Join(dir,id+ext));if e!=nil{continue}
 		b,e:=io.ReadAll(io.LimitReader(f,maxArtBytes+1));f.Close()
 		if e==nil{if img:=decodeArtwork(b);img!=nil{return img,""}}
 	}
-	c:=http.Client{Timeout:45*time.Second,CheckRedirect:func(req *http.Request,via []*http.Request)error{
+	c:=http.Client{Timeout:60*time.Second,CheckRedirect:func(req *http.Request,via []*http.Request)error{
 		if len(via)>3||req.URL.Scheme!="https"||(req.URL.Hostname()!="bnetcmsus-a.akamaihd.net"&&req.URL.Hostname()!="nie.res.netease.com"){return http.ErrUseLastResponse}
 		return nil
 	}}
@@ -300,9 +303,7 @@ func loadArtwork(id string)(image.Image,string){
 		req.Header.Set("Accept","image/png,image/jpeg")
 		if strings.Contains(url,"akamaihd.net"){req.Header.Set("Referer","https://news.blizzard.com/")}
 		req.Header.Set("User-Agent","Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-		res,e:=c.Do(req);if e!=nil{problems=append(problems,e.Error());continue}
-		b,e:=io.ReadAll(io.LimitReader(res.Body,maxArtBytes+1));res.Body.Close()
-		if res.StatusCode!=200{problems=append(problems,fmt.Sprintf("HTTP %d",res.StatusCode));continue}
+		b,e:=readArtworkHTTP(&c,req,15*time.Second)
 		if e!=nil{problems=append(problems,"Загрузка изображения: "+e.Error());continue}
 		img:=decodeArtwork(b);if img==nil{problems=append(problems,"Формат или размер изображения не поддерживается: "+res.Header.Get("Content-Type"));continue}
 		if os.MkdirAll(dir,0755)==nil{
@@ -310,7 +311,7 @@ func loadArtwork(id string)(image.Image,string){
 			if f,e:=os.CreateTemp(dir,"artwork-*.tmp");e==nil{
 				name:=f.Name()
 				_,e=f.Write(b);ce:=f.Close()
-				if e==nil&&ce==nil{_=os.Rename(name,filepath.Join(dir,id+".cache"))}
+				if e==nil&&ce==nil{_,format,_:=image.DecodeConfig(bytes.NewReader(b));ext:=".png";if format=="jpeg"{ext=".jpg"};e=os.Rename(name,filepath.Join(dir,id+".download"+ext))}
 				_=os.Remove(name)
 			}
 		}
@@ -452,4 +453,29 @@ func chooseArtwork(){
 		artworkResults<-artworkResult{id:id,frame:frame,err:errText,generation:generation,imported:true}
 		user.NewProc("PostMessageW").Call(window,0x8013,0,0)
 	}()
+}
+
+// Abort only a stalled read rather than requiring the full wallpaper to arrive
+// in 12 seconds. The HTTP client separately limits each whole request.
+type artworkReadProgress struct{r io.Reader;timer *time.Timer;idle time.Duration}
+func(p artworkReadProgress)Read(b []byte)(int,error){
+	n,e:=p.r.Read(b)
+	if n>0{p.timer.Reset(p.idle)}
+	return n,e
+}
+func readArtworkHTTP(c *http.Client,req *http.Request,idle time.Duration)([]byte,error){
+	ctx,cancel:=context.WithCancel(req.Context())
+	defer cancel()
+	timer:=time.AfterFunc(idle,cancel)
+	defer timer.Stop()
+	res,e:=c.Do(req.WithContext(ctx))
+	if e!=nil{return nil,e}
+	defer res.Body.Close()
+	if res.StatusCode!=200{return nil,fmt.Errorf("HTTP %d",res.StatusCode)}
+	if res.ContentLength>maxArtBytes{return nil,fmt.Errorf("Изображение больше 24 МБ")}
+	timer.Reset(idle)
+	b,e:=io.ReadAll(io.LimitReader(artworkReadProgress{res.Body,timer,idle},maxArtBytes+1))
+	if e!=nil{return nil,e}
+	if len(b)>maxArtBytes{return nil,fmt.Errorf("Изображение больше 24 МБ")}
+	return b,nil
 }

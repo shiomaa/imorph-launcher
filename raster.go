@@ -96,3 +96,11 @@ func iconPixels(size int, strokes []iconStroke, bg, fg uint32) []uint32 {
 	}
 	return pixels
 }
+
+func smoothProgress(from,to,elapsed,duration int)int{
+	if duration<=0||elapsed>=duration{return to}
+	if elapsed<=0||from>=to{return from}
+	t:=float64(elapsed)/float64(duration)
+	t=1-(1-t)*(1-t)*(1-t)
+	return min(to,from+int(math.Round(float64(to-from)*t)))
+}
