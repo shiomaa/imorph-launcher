@@ -169,20 +169,35 @@ func syncAddons(source, wow string, manifest map[string]string) ([]string, error
 		return nil, e
 	}
 	missing, e := missingAddons(root, specs)
-	if e != nil || len(missing) == 0 {
-		return nil, e
-	}
+	if e != nil{return nil,e}
+	conflicts,e:=conflictingAddons(root,specs)
+	if e!=nil{return nil,e}
+	if len(missing)==0&&len(conflicts)==0{return nil,nil}
 	if e = os.MkdirAll(root, 0755); e != nil {
 		return nil, e
 	}
 	var installed []string
+	parked:=map[string]string{}
+	restore:=func(cause error)error{
+		for dest,backup:=range parked{
+			if re:=os.Rename(backup,dest);re!=nil{return fmt.Errorf("%v; резервная копия прежнего аддона: %s; %v",cause,backup,re)}
+			_ = os.Remove(filepath.Dir(backup))
+		}
+		return cause
+	}
+	for _,dest:=range conflicts{
+		backup,e:=parkConflictingAddon(root,dest)
+		if e!=nil{return nil,restore(e)}
+		parked[dest]=backup
+	}
 	for _, spec := range missing {
 		e = installOneAddon(source, root, spec)
 		if e != nil {
-			return installed, e
+			return installed, restore(e)
 		}
 		installed = append(installed, spec.name)
 	}
+	if len(parked)>0&&len(installed)==0{installed=append(installed,specs[0].name)}
 	return installed, nil
 }
 func installOneAddon(source, root string, spec addonSpec) error {
@@ -301,8 +316,37 @@ func addonStatus(wow string, manifest map[string]string) (string, bool, error) {
 	if e != nil {
 		return "", false, e
 	}
+	conflicts,e:=conflictingAddons(root,specs)
+	if e!=nil{return "",false,e}
+	if len(conflicts)>0{return "нужна смена активного аддона",true,nil}
 	if len(missing) > 0 {
 		return "нужна установка или обновление", true, nil
 	}
 	return "файлы аддона совпадают с архивом", false, nil
+}
+
+func conflictingAddons(root string,specs []addonSpec)([]string,error){
+	if len(specs)!=1{return nil,nil}
+	wanted:=strings.ToLower(specs[0].name)
+	if wanted!="imorph"&&wanted!="imorphnet"{return nil,nil}
+	other:="iMorphNet";if wanted=="imorphnet"{other="iMorph"}
+	dest:=filepath.Join(root,other)
+	st,e:=os.Lstat(dest)
+	if os.IsNotExist(e){return nil,nil}
+	if e!=nil{return nil,e}
+	if !st.IsDir()||st.Mode()&os.ModeSymlink!=0{return nil,fmt.Errorf("Необычная папка: %s",dest)}
+	toc,e:=os.Lstat(filepath.Join(dest,other+".toc"))
+	if e!=nil||!toc.Mode().IsRegular()||toc.Mode()&os.ModeSymlink!=0{return nil,fmt.Errorf("Не распознан аддон %s; папка не изменена",dest)}
+	return []string{dest},nil
+}
+func parkConflictingAddon(root, dest string)(string,error){
+	backupRoot:=filepath.Join(filepath.Dir(root),"iMorphLauncherBackups")
+	if e:=os.Mkdir(backupRoot,0755);e!=nil&&!os.IsExist(e){return "",e}
+	st,e:=os.Lstat(backupRoot)
+	if e!=nil||!st.IsDir()||st.Mode()&os.ModeSymlink!=0{return "",fmt.Errorf("Необычная папка резервных копий: %s",backupRoot)}
+	holder,e:=os.MkdirTemp(backupRoot,filepath.Base(dest)+"-inactive-")
+	if e!=nil{return "",e}
+	backup:=filepath.Join(holder,filepath.Base(dest))
+	if e=os.Rename(dest,backup);e!=nil{os.Remove(holder);return "",e}
+	return backup,nil
 }

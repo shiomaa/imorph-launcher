@@ -221,3 +221,32 @@ func TestAddonBackupConflictPreservesInstalled(t *testing.T) {
 		t.Fatal("old files lost", e)
 	}
 }
+
+func TestSwitchAddonKeepsOldAndUnrelated(t *testing.T){
+	src,wow,m:=addonFixture(t,"iMorphNet")
+	root:=filepath.Join(filepath.Dir(wow),"Interface","AddOns")
+	old:=filepath.Join(root,"iMorph")
+	for _,p:=range []string{filepath.Join(old,"iMorph.toc"),filepath.Join(old,"Main.lua"),filepath.Join(root,"Other","keep.lua"),filepath.Join(filepath.Dir(wow),"WTF","keep.lua")}{
+		if e:=os.MkdirAll(filepath.Dir(p),0755);e!=nil{t.Fatal(e)}
+		if e:=os.WriteFile(p,[]byte("preserve"),0600);e!=nil{t.Fatal(e)}
+	}
+	if _,needed,e:=addonStatus(wow,m);e!=nil||!needed{t.Fatal(needed,e)}
+	if _,e:=syncAddons(src,wow,m);e!=nil{t.Fatal(e)}
+	if _,e:=os.Stat(old);!os.IsNotExist(e){t.Fatal("old addon active",e)}
+	backupRoot:=filepath.Join(filepath.Dir(root),"iMorphLauncherBackups")
+	d,e:=os.ReadDir(backupRoot);if e!=nil||len(d)!=1{t.Fatal(d,e)}
+	for _,p:=range []string{filepath.Join(backupRoot,d[0].Name(),"iMorph","Main.lua"),filepath.Join(root,"Other","keep.lua"),filepath.Join(filepath.Dir(wow),"WTF","keep.lua")}{
+		b,e:=os.ReadFile(p);if e!=nil||string(b)!="preserve"{t.Fatal(p,e)}
+	}
+	if _,needed,e:=addonStatus(wow,m);e!=nil||needed{t.Fatal(needed,e)}
+}
+func TestSwitchAddonRefusesUnrecognizedOpposite(t *testing.T){
+	src,wow,m:=addonFixture(t,"iMorph")
+	root:=filepath.Join(filepath.Dir(wow),"Interface","AddOns")
+	old:=filepath.Join(root,"iMorphNet")
+	if e:=os.MkdirAll(old,0755);e!=nil{t.Fatal(e)}
+	if e:=os.WriteFile(filepath.Join(old,"keep"),[]byte("keep"),0600);e!=nil{t.Fatal(e)}
+	if _,e:=syncAddons(src,wow,m);e==nil{t.Fatal("unrecognized conflict accepted")}
+	if _,e:=os.Stat(filepath.Join(old,"keep"));e!=nil{t.Fatal(e)}
+	if _,e:=os.Stat(filepath.Join(root,"iMorph"));!os.IsNotExist(e){t.Fatal("new folder created",e)}
+}

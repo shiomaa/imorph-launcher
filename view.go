@@ -65,6 +65,7 @@ func updateSummary(action,game,morph string,siteOK,siteHasGame bool)(string,stri
 	if !siteOK{return "Не удалось проверить","wait"}
 	switch action{
 	case "launch":return "Не требуется","ready"
+	case "reuse":return "Можно без загрузки","ready"
 	case "addon":return "Требуется обновить аддон","update"
 	case "register","details":return "Требуется проверка файлов","wait"
 	case "found":return "Найден локальный архив","update"

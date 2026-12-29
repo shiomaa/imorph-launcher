@@ -1,3 +1,9 @@
+## 0.15.0 — Edition transition preview
+
+- Offer reuse of a verified, current, locally installed expanded Retail edition, with explicit confirmation and an exact-edition option. Other products retain exact selection. Downloads still use the chosen complete archive; no binary mixing.
+- Detect incompatible simultaneous Base/Net addon directories; back up the recognized inactive directory outside AddOns when switching with WoW closed. Unrecognized folders are left untouched. Preserve WTF and unrelated addons.
+- Existing per-edition folders are retained as a safe local cache; no destructive migration. One selected edition at a time. Full DLL functional parity and live in-game edition transitions remain unverified.
+
 ## 0.14.5 — Explicit website shortcut
 
 - Replace the automatic reinstall row in the installation dialog with an always-available shortcut to the official iMorph download page. Opening the site does not modify local files. Automatic install/update and explicit MEGA/ZIP installation remain unchanged.

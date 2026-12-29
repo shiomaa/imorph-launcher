@@ -79,6 +79,23 @@ func profilePaths(base string, p gameProfile, edition string) (install, state, a
 type editionInfo struct { Name, Description, Usage string }
 var editionInfos=[]editionInfo{
 	{"Base","Изменение внешности персонажа, экипировки и маунтов.","Главное: управление через команды и макросы."},
-	{"Net","Сетевой вариант для совместных морфов.","Главное: обмен морфами в группе, если поддерживается сборкой."},
-	{"Menu","Графическое меню для выбора внешности.","Главное: меньше ручного ввода команд и ID."},
+	{"Net","Стандартные морфы и дополнительные сетевые функции.","Главное: совместные морфы и импорт образов (если доступны)."},
+	{"Menu","Сетевой аддон и графическое меню управления внешностью.","Главное: выбор образов без ручного ввода всех ID."},
+}
+
+func expandedEditions(product, selected string) []string {
+	if product!="retail"{return nil}
+	switch selected{
+	case "Base":return []string{"Net","Menu"}
+	case "Net":return []string{"Menu"}
+	}
+	return nil
+}
+func lowerEditions(product, selected string) []string {
+	if product!="retail"{return nil}
+	switch selected{
+	case "Net":return []string{"Base"}
+	case "Menu":return []string{"Net","Base"}
+	}
+	return nil
 }

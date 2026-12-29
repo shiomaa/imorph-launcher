@@ -30,7 +30,7 @@ func buttonIcon(h uintptr) string {
 			return "download"
 		case "refresh":
 			return "refresh"
-		case "register":
+		case "register","reuse":
 			return "check"
 		case "found", "install", "addon":
 			return "archive"

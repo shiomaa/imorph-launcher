@@ -114,3 +114,12 @@ func TestAddonsAllProfiles(t *testing.T) {
 		}
 	}
 }
+
+func TestExpandedEditionsRetailOnly(t *testing.T){
+	for _,x:=range []struct{p,e,w string}{{"retail","Base","Net,Menu"},{"retail","Net","Menu"},{"retail","Menu",""},{"forever","Base",""},{"mop","Net",""}}{
+		got:=""
+		for _,ed:=range expandedEditions(x.p,x.e){if got!=""{got+=","};got+=ed}
+		if got!=x.w{t.Fatal(x,got)}
+	}
+	if len(lowerEditions("retail","Menu"))!=2||len(lowerEditions("era","Menu"))!=0{t.Fatal("lower edition scope")}
+}
