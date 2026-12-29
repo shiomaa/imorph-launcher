@@ -18,7 +18,8 @@ const profileConfig = base + `\iMorphLauncherProfiles.json`
 
 var activeProfile = gameProfiles[0]
 var activeEdition = "Base"
-var auditPath = base + `\iMorphUpdate.log`
+var auditPath = base + `\Profiles\retail\base\iMorphUpdate.log`
+var profileMigrationNote string
 var profileBtn, gameSelectBtn, editionBaseBtn, editionNetBtn, editionMenuBtn uintptr
 var prefs struct {
 	Product         string
@@ -30,6 +31,11 @@ var prefs struct {
 }
 
 func initProfiles() {
+	closed:=true
+	if legacyRetailPresent(base){paths,ok:=runningGamePaths();closed=ok&&len(paths)==0}
+	note,e:=migrateRetailBase(base,closed)
+	profileMigrationNote=note
+	if e!=nil{profileMigrationNote=strings.TrimSpace(note+" Перенос: "+e.Error())}
 	if b, e := os.ReadFile(profileConfig); e == nil {
 		_ = json.Unmarshal(b, &prefs)
 	}
@@ -84,7 +90,9 @@ func detectGamePath(p gameProfile, stored string) string {
 	candidates = append(candidates, prefs.Paths[p.ID], stored)
 	// Existing Retail location is a useful root for sibling clients.
 	var retail State
-	if b, e := os.ReadFile(filepath.Join(base, "iMorphLauncher.json")); e == nil {
+	retailProfile,_:=profileByID("retail")
+	_,retailState,_:=profilePaths(base,retailProfile,"Base")
+	if b, e := os.ReadFile(retailState); e == nil {
 		_ = json.Unmarshal(b, &retail)
 	}
 	roots := []string{filepath.Join(os.Getenv("ProgramFiles(x86)"), "World of Warcraft"), filepath.Join(os.Getenv("ProgramFiles"), "World of Warcraft"), `C:\Program Files (x86)\World of Warcraft`, `C:\Program Files\World of Warcraft`}
@@ -148,7 +156,7 @@ func updateProfileUI() {
 		}
 	}
 	if hwnd != 0 {
-		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.16.2")
+		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.16.3")
 		user.NewProc("InvalidateRect").Call(hwnd,0,1)
 	}
 }

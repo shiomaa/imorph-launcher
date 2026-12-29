@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-const launcherVersion = "0.16.2"
+const launcherVersion = "0.16.3"
 const maxInstallerBytes = 32 << 20
 const maxReleaseBytes = 64 << 10
 

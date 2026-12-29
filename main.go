@@ -24,8 +24,8 @@ import (
 
 const base = `C:\GamingTools`
 
-var install = base + `\iMorph`
-var statePath = base + `\iMorphLauncher.json`
+var install = base + `\Profiles\retail\base\iMorph`
+var statePath = base + `\Profiles\retail\base\iMorphLauncher.json`
 
 const website = "https://www.imorph.dev/download"
 const discordServer = "https://discord.com/channels/459575858970230784"
@@ -1376,6 +1376,7 @@ func toggleDetails() {
 	technical:=lastDetails
 	if technical==""{technical=body}
 	technical="iMorph Launcher "+launcherVersion+"\r\n"+technical+"\r\nФон: "+artworkStatus(activeProfile.ID)
+	if profileMigrationNote!=""{technical+="\r\n"+profileMigrationNote}
 	detailed:=false
 	defer func(){modalCopyPayload=""}()
 	for{
@@ -1916,7 +1917,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.16.2")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.16.3")
 	icon, smallIcon := embeddedAppIcons(instance)
 	backgroundBrush = brush(rgb(24, 24, 36))
 	cardBrush = brush(rgb(34, 34, 48))

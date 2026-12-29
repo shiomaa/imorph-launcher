@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -23,8 +25,8 @@ func TestProfileSeparation(t *testing.T) {
 				}
 				seen[x] = true
 			}
-			if p.ID == "retail" && e == "Base" && install != filepath.Join(root, "iMorph") {
-				t.Fatal("legacy installation moved")
+			if install != filepath.Join(root,"Profiles",p.ID,strings.ToLower(e),"iMorph"){
+				t.Fatal("non-uniform profile path",install)
 			}
 		}
 		for _, e := range p.Exes {
@@ -168,4 +170,74 @@ func TestPreferExpandedEditionAvoidsRedundantAddonSwitch(t *testing.T){
 	}{
 		if got:=preferExpandedEdition(x.exact,x.needs,x.fallback,x.ready,x.err);got!=x.want{t.Fatal(x,got)}
 	}
+}
+
+func legacyBaseFixture(t *testing.T,root string)map[string]string{
+	t.Helper()
+	install,state,audit:=pathsInProfile(root)
+	if e:=os.MkdirAll(filepath.Join(install,"iMorph"),0755);e!=nil{t.Fatal(e)}
+	files:=map[string]string{}
+	for _,name:=range []string{"iMorph.dll","RuniMorph.exe","iMorph/iMorph.toc","user-extra.txt"}{
+		b:=[]byte("synthetic "+name)
+		if e:=os.WriteFile(filepath.Join(install,filepath.FromSlash(name)),b,0600);e!=nil{t.Fatal(e)}
+		if name!="user-extra.txt"{files[name]=fmt.Sprintf("%x",sha256.Sum256(b))}
+	}
+	b,e:=json.Marshal(map[string]any{"Game":"12.1.7.71586","Morph":"1.5.395","Files":files,"WowPath":"preserve-me","KeepOpen":true})
+	if e!=nil{t.Fatal(e)}
+	if e=os.WriteFile(state,b,0600);e!=nil{t.Fatal(e)}
+	if e=os.WriteFile(audit,[]byte("history"),0600);e!=nil{t.Fatal(e)}
+	return files
+}
+func TestRetailBaseMigration(t *testing.T){
+	root:=t.TempDir();p,_:=profileByID("retail")
+	files:=legacyBaseFixture(t,root)
+	old,state,audit:=pathsInProfile(root)
+	before,_:=os.ReadFile(state)
+	if got,_,_:=profilePaths(root,p,"Base");got!=old{t.Fatal("legacy path lost")}
+	if _,e:=migrateRetailBase(root,false);e!=nil{t.Fatal(e)}
+	if got,_,_:=profilePaths(root,p,"Base");got!=old{t.Fatal("migration while game running")}
+	if note,e:=migrateRetailBase(root,true);e!=nil||note==""{t.Fatal(note,e)}
+	install,newState,newAudit:=profilePaths(root,p,"Base")
+	if install!=filepath.Join(root,"Profiles","retail","base","iMorph"){t.Fatal(install)}
+	if e:=checkManifest(install,files);e!=nil{t.Fatal(e)}
+	if b,e:=os.ReadFile(newState);e!=nil||string(b)!=string(before){t.Fatal("state not preserved",e)}
+	if b,e:=os.ReadFile(newAudit);e!=nil||string(b)!="history"{t.Fatal("history not preserved",e)}
+	if b,e:=os.ReadFile(filepath.Join(install,"user-extra.txt"));e!=nil||string(b)!="synthetic user-extra.txt"{t.Fatal("extra not preserved",e)}
+	for _,path:=range []string{old,state,audit}{if _,e:=os.Lstat(path);!os.IsNotExist(e){t.Fatal("legacy still present",path,e)}}
+	backups,e:=os.ReadDir(filepath.Join(root,"Backup"));if e!=nil||len(backups)!=1{t.Fatal(backups,e)}
+	bi,bs,ba:=pathsInProfile(filepath.Join(root,"Backup",backups[0].Name()))
+	if e:=checkManifest(bi,files);e!=nil{t.Fatal("backup",e)}
+	if b,e:=os.ReadFile(bs);e!=nil||string(b)!=string(before){t.Fatal("backup state",e)}
+	if b,e:=os.ReadFile(ba);e!=nil||string(b)!="history"{t.Fatal("backup history",e)}
+	if _,e=migrateRetailBase(root,true);e!=nil{t.Fatal(e)}
+}
+func TestRetailBaseMigrationPreservesConflictsAndUnverified(t *testing.T){
+	p,_:=profileByID("retail")
+	for _,mode:=range []string{"unregistered","damaged","conflict","staging blocked"}{
+		t.Run(mode,func(t *testing.T){
+			root:=t.TempDir();legacyBaseFixture(t,root);old,state,_:=pathsInProfile(root)
+			dest:=canonicalProfileDir(root,p,"Base")
+			switch mode{
+			case "unregistered":if e:=os.Remove(state);e!=nil{t.Fatal(e)}
+			case "damaged":if e:=os.WriteFile(filepath.Join(old,"iMorph.dll"),[]byte("changed"),0600);e!=nil{t.Fatal(e)}
+			case "conflict":if e:=os.MkdirAll(dest,0755);e!=nil{t.Fatal(e)};if e:=os.WriteFile(filepath.Join(dest,"keep.txt"),[]byte("keep"),0600);e!=nil{t.Fatal(e)}
+			case "staging blocked":if e:=os.WriteFile(filepath.Join(root,"Profiles"),[]byte("keep"),0600);e!=nil{t.Fatal(e)}
+			}
+			_,e:=migrateRetailBase(root,true)
+			if mode=="staging blocked"&&e==nil{t.Fatal("expected failure")}
+			if _,e:=os.Stat(filepath.Join(old,"RuniMorph.exe"));e!=nil{t.Fatal("original lost",e)}
+			if mode=="conflict"{
+				if b,e:=os.ReadFile(filepath.Join(dest,"keep.txt"));e!=nil||string(b)!="keep"{t.Fatal("destination overwritten")}
+			}else if got,_,_:=profilePaths(root,p,"Base");got!=old{t.Fatal("legacy fallback lost",got)}
+		})
+	}
+}
+func TestCleanProfileDoesNotCreateFolders(t *testing.T){
+	root:=t.TempDir();p,_:=profileByID("retail")
+	empty:=filepath.Join(root,"iMorph")
+	if e:=os.Mkdir(empty,0755);e!=nil{t.Fatal(e)}
+	if _,e:=migrateRetailBase(root,false);e!=nil{t.Fatal(e)}
+	if _,e:=os.Lstat(empty);!os.IsNotExist(e){t.Fatal("empty legacy folder retained",e)}
+	profilePaths(root,p,"Base")
+	if _,e:=os.Lstat(filepath.Join(root,"Profiles"));!os.IsNotExist(e){t.Fatal("profiles created before install",e)}
 }

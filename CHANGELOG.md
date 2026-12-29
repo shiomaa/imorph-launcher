@@ -1,3 +1,8 @@
+## 0.16.3 — Consistent profile storage
+
+- Fresh Retail Base installs use Profiles/retail/base, like every other variant. The installer no longer creates the legacy empty iMorph directory. A single empty legacy directory may be removed safely.
+- When WoW is confirmed closed, migrate a verified legacy Retail Base profile into a staged directory, including extra regular files, registration and history; verify before publishing, then archive originals in Backup. Retain the old location when migration cannot be performed; preserve conflicting data. No changes to WoW AddOns, WTF or other profiles. Existing Icons folders and shortcuts are not deleted.
+
 ## 0.16.2 — Embedded application icon
 
 - Compile icon resources with the standard GNU windres tool rather than hand-written COFF. Use DIB for 16–128 px and PNG for 256 px. Require independent native shell extraction before publication.
