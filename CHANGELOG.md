@@ -1,3 +1,8 @@
+## 0.15.5 — Edition reuse across game profiles
+
+- Extend direct reuse and upgrade labels from Retail to all six known profiles. A compatible Menu can satisfy Net/Base and Net can satisfy Base if the exact selected edition is not already verified and current.
+- Require same-profile lookup, exact game build, current published version and explicit edition links, recognized iMorphNet addon structure and full file integrity; recheck eligibility before launch. No cross-game reuse or destructive migration. Actual functional parity outside Retail still requires in-game testing.
+
 ## 0.15.4 — MEGA connectivity diagnostics
 
 - Honor the current user's manual Windows proxy configuration for MEGA when no explicit proxy environment variables are set. No system changes or PAC/WPAD support.

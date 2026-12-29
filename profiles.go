@@ -84,7 +84,7 @@ var editionInfos=[]editionInfo{
 }
 
 func expandedEditions(product, selected string) []string {
-	if product!="retail"{return nil}
+	if _,ok:=profileByID(product);!ok{return nil}
 	switch selected{
 	case "Base":return []string{"Net","Menu"}
 	case "Net":return []string{"Menu"}
@@ -92,7 +92,7 @@ func expandedEditions(product, selected string) []string {
 	return nil
 }
 func lowerEditions(product, selected string) []string {
-	if product!="retail"{return nil}
+	if _,ok:=profileByID(product);!ok{return nil}
 	switch selected{
 	case "Net":return []string{"Base"}
 	case "Menu":return []string{"Net","Base"}
@@ -107,4 +107,19 @@ func reuseReleaseAllowed(game, registeredGame, morph string, releases []Release)
 func hasExpandedAddon(files map[string]string)bool{
 	specs,e:=addonSpecs(files)
 	return e==nil&&len(specs)==1&&strings.EqualFold(specs[0].name,"iMorphNet")
+}
+
+// Reuse is restricted to the same game profile, recognized expansion direction,
+// and a current published release with an explicit link for both variants.
+// The caller must independently verify every installed file against its manifest.
+func reuseEditionAllowed(product,selected,candidate,game,registeredGame,morph string, selectedReleases,candidateReleases []Release, files map[string]string)bool{
+	eligible:=false
+	for _,ed:=range expandedEditions(product,selected){if ed==candidate{eligible=true;break}}
+	if !eligible||!hasExpandedAddon(files){return false}
+	if !reuseReleaseAllowed(game,registeredGame,morph,selectedReleases)||!reuseReleaseAllowed(game,registeredGame,morph,candidateReleases){return false}
+	linked:=func(rr []Release)bool{
+		for _,r:=range rr{if !r.Outdated&&r.Game==game&&r.Morph==morph&&r.BaseURL!=""{if _,_,e:=parseMegaLink(r.BaseURL);e==nil{return true}}}
+		return false
+	}
+	return linked(selectedReleases)&&linked(candidateReleases)
 }

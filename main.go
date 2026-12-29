@@ -724,7 +724,7 @@ func refreshMode(force bool) {
 				c:=loadAt(cs)
 				if !reuseReleaseAllowed(g,c.Game,c.Morph,r)||checkManifest(cd,c.Files)!=nil||!hasExpandedAddon(c.Files){continue}
 				cr,ca,cc,ce:=cachedLatestFor(profile,candidate,force)
-				if ce==nil&&reuseReleaseAllowed(g,c.Game,c.Morph,cr){
+				if ce==nil&&reuseEditionAllowed(profile.ID,edition,candidate,g,c.Game,c.Morph,r,cr,c.Files){
 					reuse=candidate
 					s,r,checkedAt,cached=c,cr,ca,cc
 					f="SHA-256 совпадают"
@@ -1388,7 +1388,7 @@ func checkedEdition(ed string)(State,string,error){
 	if ed!=activeEdition{
 		if e!=nil||!reuseReleaseAllowed(g,s.Game,s.Morph,r)||!hasExpandedAddon(s.Files){return s,dir,errors.New("Совместимость расширенного варианта не подтверждена")}
 		selected,_,_,se:=cachedLatestFor(activeProfile,activeEdition,false)
-		if se!=nil||!reuseReleaseAllowed(g,s.Game,s.Morph,selected){return s,dir,errors.New("Совместимость выбранного варианта не подтверждена")}
+		if se!=nil||!reuseEditionAllowed(activeProfile.ID,activeEdition,ed,g,s.Game,s.Morph,selected,r,s.Files){return s,dir,errors.New("Совместимость выбранного варианта не подтверждена")}
 	}
 	if !allowedWithHashes(s,g,r,checkManifest(dir,s.Files)==nil){return s,dir,errors.New("Версия или файлы не подтверждены")}
 	return s,dir,nil
@@ -1872,7 +1872,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.15.4")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.15.5")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))

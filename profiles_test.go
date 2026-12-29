@@ -115,13 +115,14 @@ func TestAddonsAllProfiles(t *testing.T) {
 	}
 }
 
-func TestExpandedEditionsRetailOnly(t *testing.T){
-	for _,x:=range []struct{p,e,w string}{{"retail","Base","Net,Menu"},{"retail","Net","Menu"},{"retail","Menu",""},{"forever","Base",""},{"mop","Net",""}}{
-		got:=""
-		for _,ed:=range expandedEditions(x.p,x.e){if got!=""{got+=","};got+=ed}
-		if got!=x.w{t.Fatal(x,got)}
+func TestExpandedEditionsAllKnownProfiles(t *testing.T){
+	for _,p:=range gameProfiles{
+		for _,x:=range []struct{e,w,lower string}{{"Base","Net,Menu",""},{"Net","Menu","Base"},{"Menu","","Net,Base"}}{
+			if got:=strings.Join(expandedEditions(p.ID,x.e),",");got!=x.w{t.Fatal(p.ID,x.e,got)}
+			if got:=strings.Join(lowerEditions(p.ID,x.e),",");got!=x.lower{t.Fatal(p.ID,x.e,got)}
+		}
 	}
-	if len(lowerEditions("retail","Menu"))!=2||len(lowerEditions("era","Menu"))!=0{t.Fatal("lower edition scope")}
+	if len(expandedEditions("unknown","Base"))!=0||len(lowerEditions("unknown","Menu"))!=0{t.Fatal("unknown profile accepted")}
 }
 
 func TestReuseReleaseRequiresCurrentPublishedBuild(t *testing.T){
@@ -136,4 +137,21 @@ func TestReuseReleaseRequiresCurrentPublishedBuild(t *testing.T){
 func TestExpandedAddonIdentity(t *testing.T){
 	if !hasExpandedAddon(map[string]string{"iMorphNet/iMorphNet.toc":"fixture"}){t.Fatal("Net addon missing")}
 	if hasExpandedAddon(map[string]string{"iMorph/iMorph.toc":"fixture"})||hasExpandedAddon(nil)||hasExpandedAddon(map[string]string{"iMorphNet/iMorphNet.toc":"fixture","iMorph/iMorph.toc":"fixture"}){t.Fatal("ambiguous addon accepted")}
+}
+
+func TestReuseEditionForeverAndOtherProfiles(t *testing.T){
+	game,morph:="1.60.1.71619","1.5.395"
+	selected:=[]Release{{Game:game,Morph:morph,BaseURL:fixtureLink}}
+	candidate:=[]Release{{Game:game,Morph:morph,BaseURL:strings.Replace(fixtureLink,"ABCDEFGH","IJKLMNOP",1)}}
+	files:=map[string]string{"iMorphNet/iMorphNet.toc":"fixture"}
+	for _,p:=range gameProfiles{
+		for _,x:=range []struct{want,have string;ok bool}{{"Base","Menu",true},{"Base","Net",true},{"Net","Menu",true},{"Menu","Net",false},{"Net","Base",false},{"Base","Base",false}}{
+			if got:=reuseEditionAllowed(p.ID,x.want,x.have,game,game,morph,selected,candidate,files);got!=x.ok{t.Fatal(p.ID,x,got)}
+		}
+	}
+	if reuseEditionAllowed("forever","Net","Menu",game,"12.1.7.71586",morph,selected,candidate,files){t.Fatal("cross-build reuse")}
+	if reuseEditionAllowed("forever","Base","Menu",game,game,morph,selected,[]Release{{Game:game,Morph:morph}},files){t.Fatal("unconfirmed edition link")}
+	if reuseEditionAllowed("forever","Base","Menu",game,game,morph,selected,append(candidate,Release{Game:game,Morph:"1.5.396"}),files){t.Fatal("obsolete edition reused")}
+	if reuseEditionAllowed("forever","Net","Menu",game,game,morph,selected,candidate,map[string]string{"iMorph/iMorph.toc":"fixture"}){t.Fatal("wrong addon structure")}
+	if reuseEditionAllowed("unknown","Base","Menu",game,game,morph,selected,candidate,files){t.Fatal("unknown profile")}
 }
