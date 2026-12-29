@@ -36,7 +36,7 @@ jobs:
           cache: false
       - name: Compare native ProductVersion with PowerShell
         shell: pwsh
-        run: go test -v -run '^TestNativeProductVersionMatchesWindows$' site.go view.go updateguard.go manifest.go addons.go mega.go site_links.go layout.go raster.go settings_helpers.go profiles.go selfupdate.go artwork.go main.go native_layout.go native_icons.go native_message.go profile_windows.go selfupdate_windows.go artwork_windows.go install_lock_windows.go native_version_windows_test.go
+        run: go test -v -run '^TestNativeProductVersionMatchesWindows$' site.go view.go updateguard.go manifest.go addons.go mega.go site_links.go layout.go raster.go settings_helpers.go profiles.go selfupdate.go artwork.go external_transaction.go main.go native_layout.go native_icons.go native_message.go profile_windows.go selfupdate_windows.go artwork_windows.go install_lock_windows.go native_version_windows_test.go
 
       - name: Verify installation lease across Windows processes
         shell: pwsh

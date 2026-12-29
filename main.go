@@ -39,13 +39,6 @@ var gamePath = initialWoW
 
 var gamePattern = regexp.MustCompile(`\b\d+\.\d+\.\d+\.\d+\b`)
 
-type State struct {
-	Game, Morph, DLL, EXE, WowPath string
-	Source, RegisteredAt           string
-	KeepOpen                       bool
-	Files                          map[string]string
-}
-
 var client = &http.Client{Timeout: 8 * time.Second}
 
 func latest() ([]Release, error) { return latestFor(activeProfile,activeEdition) }
@@ -100,41 +93,7 @@ func hashFile(p string) (string, error) {
 	return hashReader(f)
 }
 func load() State { return loadAt(statePath) }
-func loadAt(path string) State {
-	var s State
-	b, e := os.ReadFile(path)
-	if e == nil {
-		_ = json.Unmarshal(b, &s)
-	}
-	return s
-}
-func save(s State) error {
-	b, e := json.MarshalIndent(s, "", "  ")
-	if e != nil {
-		return e
-	}
-	if e := os.MkdirAll(filepath.Dir(statePath), 0755); e != nil {
-		return e
-	}
-	f, e := os.CreateTemp(filepath.Dir(statePath), "launcher-state-*.tmp")
-	if e != nil {
-		return e
-	}
-	name := f.Name()
-	defer os.Remove(name)
-	_, e = f.Write(b)
-	if e == nil {
-		e = f.Sync()
-	}
-	ce := f.Close()
-	if e == nil {
-		e = ce
-	}
-	if e != nil {
-		return e
-	}
-	return os.Rename(name, statePath)
-}
+func save(s State) error {return saveStateAt(statePath,s)}
 func cmdHidden(name string, args ...string) *exec.Cmd {
 	c := exec.Command(name, args...)
 	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
@@ -357,12 +316,17 @@ func (p *Package) extract(dest string) error {
 }
 
 // Read only the OS-reported list of loaded modules. No modification of the game.
-func updateGuard() error {
+func externalProcessGuard() error {
 	const script = `$ErrorActionPreference='Stop'; try { $p=@(Get-Process -ErrorAction Stop); if (@($p | Where-Object {$_.ProcessName -ieq 'RuniMorph'}).Count -gt 0) { 'RUNNER'; exit }; foreach ($w in @($p | Where-Object {$_.ProcessName -ieq 'Wow' -or $_.ProcessName -ieq 'WowClassic'})) { $mods=@($w.Modules); if ($mods.Count -eq 0 -or $null -eq $mods[0]) { 'UNKNOWN'; exit }; foreach ($m in $mods) { if ($m.ModuleName -ieq 'iMorph.dll') { 'LOADED'; exit } } }; 'CLEAR' } catch { 'UNKNOWN' }`
-	b, e := cmdHidden("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script).Output()
-	if e := processGuardResult(string(b), e); e != nil {
-		return e
-	}
+	ctx,cancel:=context.WithTimeout(context.Background(),8*time.Second)
+	defer cancel()
+	cmd:=exec.CommandContext(ctx,"powershell.exe","-NoProfile","-NonInteractive","-Command",script)
+	cmd.SysProcAttr=&syscall.SysProcAttr{HideWindow:true}
+	b,e:=cmd.Output()
+	return processGuardResult(string(b),e)
+}
+func updateGuard() error {
+	if e:=externalProcessGuard();e!=nil{return e}
 	for _, name := range []string{"iMorph.dll", "RuniMorph.exe"} {
 		path := filepath.Join(install, name)
 		if _, e := os.Stat(path); os.IsNotExist(e) {
@@ -408,71 +372,53 @@ func update(p *Package) (string, error) {
 
 // Backup metadata is saved beside the backup, never in the program directory.
 func replaceFiles(stage string, next State, action string) (string, error) {
-	if e := checkManifest(stage, next.Files); e != nil {
-		return "", e
-	}
-	if e := updateGuard(); e != nil {
-		return "", e
-	}
+	if e := checkManifest(stage, next.Files); e != nil { return "", e }
+	if e := updateGuard(); e != nil { return "", e }
 	backupRoot := filepath.Join(base, "Backup")
-	if e := os.MkdirAll(backupRoot, 0755); e != nil {
-		return "", e
-	}
+	if e:=ordinaryDirectory(backupRoot,true);e!=nil{return "",e}
+	if e:=os.MkdirAll(backupRoot,0755);e!=nil{return "",e}
+	if e:=ordinaryDirectory(backupRoot,false);e!=nil{return "",e}
+	if e:=ordinaryDirectory(filepath.Dir(install),true);e!=nil{return "",e}
+	if e:=os.MkdirAll(filepath.Dir(install),0755);e!=nil{return "",e}
 	backup := filepath.Join(backupRoot, "iMorph-"+activeProfile.ID+"-"+strings.ToLower(activeEdition)+"-"+time.Now().Format("20060102-150405.000000"))
-	old := load()
-	oldExists := false
-	if _, e := os.Stat(install); e == nil {
-		// Preserve old registration even if it was a legacy registration. Only a fully verified backup can be restored automatically.
-		data, e := json.MarshalIndent(old, "", "  ")
-		if e != nil {
-			return "", e
-		}
-		if e = os.WriteFile(backup+".json", data, 0600); e != nil {
-			return "", e
-		}
-		if e = os.Rename(install, backup); e != nil {
-			os.Remove(backup + ".json")
-			return "", e
-		}
-		oldExists = true
-	} else if !os.IsNotExist(e) {
-		return "", e
+	pending,e:=beginExternal(base,install,statePath,backup,activeProfile,activeEdition,next)
+	if e!=nil{return "",e}
+	abort:=func(cause error)(string,error){
+		if ce:=clearExternal(base);ce!=nil{return backup,fmt.Errorf("%v; журнал сохранён: %v",cause,ce)}
+		return "",cause
 	}
-	rollback := func(cause error) (string, error) {
+	oldExists:=false
+	if pending.HadInstall {
+		// Keep the previous registration in the existing backup format.
+		// Unparseable old registrations remain in the journal until commit;
+		// also preserve the original bytes next to the parked directory.
+		data:=pending.OldState
+		if !pending.HadState{data=[]byte("{}")}
+		out,e:=os.OpenFile(backup+".json",os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600)
+		if e!=nil{return abort(e)}
+		_,e=out.Write(data);if e==nil{e=out.Sync()};ce:=out.Close();if e==nil{e=ce}
+		if e!=nil{return abort(e)}
+		if e=os.Rename(install,backup);e!=nil{return abort(e)}
+		oldExists=true
+	}
+	rollback:=func(cause error)(string,error){
 		if oldExists {
-			if re := os.Rename(backup, install); re != nil {
-				return backup, fmt.Errorf("%v; не удалось вернуть прежние файлы: %v", cause, re)
-			}
-			os.Remove(backup + ".json")
+			if re:=os.Rename(backup,install);re!=nil{return backup,fmt.Errorf("%v; не удалось вернуть прежние файлы: %v",cause,re)}
+			_ = os.Remove(backup+".json")
 		}
-		return "", cause
+		return abort(cause)
 	}
-	if e := os.MkdirAll(filepath.Dir(install), 0755); e != nil {
+	if e=os.Rename(stage,install);e!=nil{return rollback(e)}
+	e=checkManifest(install,next.Files)
+	if e==nil{e=atomicStateFile(statePath,pending.NewState)}
+	if e!=nil{
+		if re:=os.Rename(install,stage);re!=nil{return backup,fmt.Errorf("%v; не удалось убрать новые файлы: %v",e,re)}
 		return rollback(e)
 	}
-	if e := os.Rename(stage, install); e != nil {
-		return rollback(e)
-	}
-	err := checkManifest(install, next.Files)
-	if err == nil {
-		err = save(next)
-	}
-	if err != nil {
-		if re := os.Rename(install, stage); re != nil {
-			if !oldExists {
-				backup = ""
-			}
-			return backup, fmt.Errorf("%v; не удалось убрать новые файлы: %v", err, re)
-		}
-		return rollback(err)
-	}
-	if !oldExists {
-		backup = ""
-	}
-	if e := writeAudit(action, next, backup); e != nil {
-		message("Файлы установлены и проверены, но не удалось записать журнал: "+e.Error(), 0x30)
-	}
-	return backup, nil
+	if e=clearExternal(base);e!=nil{return backup,fmt.Errorf("Файлы установлены, но журнал не завершён: %w",e)}
+	if !oldExists{backup=""}
+	if e=writeAudit(action,next,backup);e!=nil{message("Файлы установлены и проверены, но не удалось записать журнал: "+e.Error(),0x30)}
+	return backup,nil
 }
 func writeAudit(action string,s State,backup string)error{return writeAuditAt(auditPath,action,s,backup)}
 func writeAuditAt(path,action string,s State,backup string)error{
@@ -1929,6 +1875,16 @@ func main() {
 	if err := os.MkdirAll(base, 0755); err != nil {
 		systemMessage("Не удалось создать папку лаунчера: "+err.Error(), 0x10)
 		return
+	}
+	if _,e:=os.Lstat(filepath.Join(base,pendingExternalName));!os.IsNotExist(e){
+		paths,ok:=runningGamePaths()
+		if !ok||len(paths)>0||externalProcessGuard()!=nil{
+			systemMessage("Обнаружена незавершённая установка. Для восстановления закрой WoW и iMorph, затем открой лаунчер.",0x30)
+			return
+		}
+		note,e:=recoverExternal(base)
+		if e!=nil{systemMessage("Восстановление требует проверки.\r\n\r\n"+e.Error(),0x10);return}
+		if note!=""{systemMessage(note,0x40)}
 	}
 	initProfiles()
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)

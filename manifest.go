@@ -41,6 +41,7 @@ func sortedNames(m map[string]string) []string {
 	return names
 }
 func checkManifest(root string, m map[string]string) error {
+	if e:=ordinaryDirectory(root,false);e!=nil{return e}
 	if len(m) == 0 {
 		return fmt.Errorf("нет полной регистрации файлов")
 	}
@@ -95,6 +96,7 @@ func checkManifest(root string, m map[string]string) error {
 	return nil
 }
 func copyManifest(src, dst string, m map[string]string) error {
+	if e:=ordinaryDirectory(dst,true);e!=nil{return e}
 	if e := checkManifest(src, m); e != nil {
 		return e
 	}
@@ -129,7 +131,7 @@ func copyManifest(src, dst string, m map[string]string) error {
 // registered package. Extra files/directories, changed hashes and links
 // preserve the complete tree. Never recursively delete an unknown tree.
 func exactManagedTree(root string,files map[string]string)bool{
-	if len(files)==0{return false}
+	if ordinaryDirectory(root,false)!=nil||len(files)==0{return false}
 	dirs:=map[string]bool{".":true}
 	for n,sum:=range files{
 		b,e:=hex.DecodeString(sum);if !safeRel(n)||e!=nil||len(b)!=sha256.Size{return false}

@@ -109,3 +109,19 @@ func TestDiscardManagedTree(t *testing.T){
 		})
 	}
 }
+
+func TestManifestRejectsLinkedRootAndAncestor(t *testing.T){
+	src,m:=fixture(t)
+	parent:=t.TempDir()
+	link:=filepath.Join(parent,"link")
+	if e:=os.Symlink(src,link);e!=nil{t.Skip("symlinks unavailable: "+e.Error())}
+	if checkManifest(link,m)==nil||exactManagedTree(link,m)||discardManagedTree(link,m){t.Fatal("linked root accepted")}
+	if e:=checkManifest(src,m);e!=nil{t.Fatal("source changed",e)}
+	outer:=t.TempDir()
+	nested:=filepath.Join(outer,"nested")
+	if e:=os.Mkdir(nested,0755);e!=nil{t.Fatal(e)}
+	if e:=copyManifest(src,nested,m);e!=nil{t.Fatal(e)}
+	ancestor:=filepath.Join(parent,"outer")
+	if e:=os.Symlink(outer,ancestor);e!=nil{t.Fatal(e)}
+	if checkManifest(filepath.Join(ancestor,"nested"),m)==nil{t.Fatal("linked ancestor accepted")}
+}
