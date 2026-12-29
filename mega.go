@@ -276,10 +276,11 @@ func getMegaMeta(ctx context.Context, c *http.Client, id string) (megaMeta, erro
 	if res.StatusCode != 200 {
 		return m, megaHTTPError("Метаданные MEGA",res.StatusCode)
 	}
-	b, e := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	b, e := io.ReadAll(io.LimitReader(res.Body, (1<<20)+1))
 	if e != nil {
 		return m, megaNetworkError("Чтение метаданных MEGA",req,c,e)
 	}
+	if len(b)>1<<20{return m,errors.New("Ответ MEGA слишком большой")}
 	var a []json.RawMessage
 	if json.Unmarshal(b, &a) != nil || len(a) != 1 {
 		return m, errors.New("Не удалось распознать ответ MEGA")

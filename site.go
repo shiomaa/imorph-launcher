@@ -156,3 +156,22 @@ func releasesFromPage(page string,profile gameProfile,edition string)([]Release,
 	for i:=range r{if !r[i].Outdated{r[i].BaseURL=siteEditionLink(page,profile.Site,edition,r[i].Game,r[i].Morph)}}
 	return r,nil
 }
+
+// Version equality and archive provenance are separate facts. The caller
+// passes only a link actually used by the downloader, not a local filename.
+func publishedArchiveOrigin(r []Release,g,m,downloadLink string)string{
+	if downloadLink==""{return "manual-zip"}
+	for _,v:=range r{
+		if !v.Outdated&&v.Game==g&&v.Morph==m&&v.BaseURL!=""&&v.BaseURL==downloadLink{return "website"}
+	}
+	return "manual-link"
+}
+func archiveOriginLabel(source string)string{
+	switch source{
+	case "website":return "imorph.dev (релиз)"
+	case "manual-zip":return "ZIP (ручная установка)"
+	case "manual-link":return "MEGA (ручная ссылка)"
+	case "discord-manual":return "Discord (ручная сверка)"
+	default:return "не указан"
+	}
+}

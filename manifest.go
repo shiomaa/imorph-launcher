@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -14,14 +15,14 @@ import (
 
 // Every regular file from the selected archive is recorded, not just the DLL and EXE.
 // Extra files that the program creates later are not considered archive files.
-var reservedName = regexp.MustCompile(`(?i)^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$`)
+var reservedName = regexp.MustCompile(`(?i)^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])$`)
 
 func safeRel(n string) bool {
 	if n == "" || strings.Contains(n, "\\") {
 		return false
 	}
 	for _, p := range strings.Split(n, "/") {
-		if p == "" || p == "." || p == ".." || strings.ContainsAny(p, `:<>"|?*`) || strings.HasSuffix(p, ".") || strings.HasSuffix(p, " ") || reservedName.MatchString(strings.Split(p, ".")[0]) {
+		if p == "" || p == "." || p == ".." || strings.ContainsAny(p, `:<>"|?*`) || strings.HasSuffix(p, ".") || strings.HasSuffix(p, " ") || reservedName.MatchString(strings.TrimRight(strings.Split(p, ".")[0]," ")) {
 			return false
 		}
 		for _, r := range p {
@@ -166,4 +167,20 @@ func discardManagedTree(root string,files map[string]string)bool{
 	sort.Slice(order,func(i,j int)bool{return len(order[i])>len(order[j])})
 	for _,d:=range order{if e:=os.Remove(d);e!=nil{return false}}
 	return os.Remove(root)==nil
+}
+
+// Inspect every entry, including ones outside the chosen package prefix.
+// This bounds work after the ZIP reader has parsed the central directory.
+const maxArchiveEntries=4096
+func validateArchiveHeaders(files []*zip.File)error{
+	if len(files)==0||len(files)>maxArchiveEntries{return fmt.Errorf("недопустимое количество файлов в ZIP")}
+	seen:=map[string]bool{}
+	for _,f:=range files{
+		n:=strings.TrimSuffix(strings.ReplaceAll(f.Name,"\\","/"),"/")
+		key:=strings.ToLower(n)
+		if !safeRel(n)||seen[key]{return fmt.Errorf("недопустимый или повторяющийся путь в ZIP: %s",n)}
+		seen[key]=true
+		if !f.FileInfo().IsDir()&&!f.Mode().IsRegular(){return fmt.Errorf("неподдерживаемый тип файла в ZIP: %s",n)}
+	}
+	return nil
 }

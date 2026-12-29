@@ -70,10 +70,11 @@ func fetchReleasePage() (string,error) {
 	if res.Request == nil || res.Request.URL.Scheme != "https" || (res.Request.URL.Hostname() != "www.imorph.dev" && res.Request.URL.Hostname() != "imorph.dev") {
 		return "", errors.New("Неожиданный адрес сайта")
 	}
-	b, e := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	b, e := io.ReadAll(io.LimitReader(res.Body, (4<<20)+1))
 	if e != nil {
 		return "", fmt.Errorf("Чтение сайта: %w", e)
 	}
+	if len(b)>4<<20{return "",errors.New("Ответ сайта слишком большой")}
 	return string(b),nil
 }
 func hashReader(r io.Reader) (string, error) {
@@ -172,12 +173,16 @@ func packageOpen(name string) (*Package, error) {
 	if m.Edition != activeEdition {
 		return nil, fmt.Errorf("Архив %s, а выбран вариант %s. Выбери нужный вариант в настройках.", m.Edition, activeEdition)
 	}
+	st,e:=os.Lstat(name)
+	if e!=nil{return nil,e}
+	if !st.Mode().IsRegular()||st.Size()<=0||st.Size()>maxMegaSize{return nil,errors.New("Недопустимый размер или тип ZIP")}
 	z, e := zip.OpenReader(name)
 	if e != nil {
 		return nil, e
 	}
 	p := &Package{Z: z, Game: m.Game, Morph: m.Morph}
 	fail := func(e error) (*Package, error) { z.Close(); return nil, e }
+	if e:=validateArchiveHeaders(z.File);e!=nil{return fail(e)}
 	var d, x *zip.File
 	var total uint64
 	for _, f := range z.File {
@@ -731,12 +736,7 @@ func finishRefresh(){
 	if s.Morph == "" {
 		date = "—"
 	}
-	source := "imorph.dev"
-	if s.Source == "discord-manual" {
-		source = "Discord (ручная сверка)"
-	} else if s.Source == "" {
-		source = "не указан"
-	}
+	source:=archiveOriginLabel(s.Source)
 	lastDetails = "WoW " + activeProfile.Short + " / " + activeEdition + ":  " + displayGame + "\r\nУстановлен:  " + m + "\r\nСайт:  " + site + "\r\nФайлы:  " + files + " (" + fmt.Sprint(len(s.Files)) + ")\r\nРегистрация:  " + date + "\r\nИсточник:  " + source
 	addonText, addonMissing, addonErr := result.addonText,result.addonMissing,result.addonErr
 	if addonErr != nil {
@@ -904,7 +904,8 @@ func browseURL(url string) bool {
 }
 type discordBinding struct{ URL,Name string }
 func readDiscordBinding()discordBinding{
-	b,_:=os.ReadFile(discordLinkPath)
+	b,exists,e:=readOrdinaryFile(discordLinkPath,16<<10)
+	if e!=nil||!exists{return discordBinding{}}
 	var v discordBinding
 	if json.Unmarshal(b,&v)!=nil{v=discordBinding{URL:strings.TrimSpace(string(b))}}
 	if !channelPattern.MatchString(v.URL){return discordBinding{}}
@@ -1103,7 +1104,8 @@ func startDownload(link, g, m string) {
 		user.NewProc("PostMessageW").Call(window, 0x8002, 0, 0)
 	}()
 }
-func useZip(path string) {
+func useZip(path string) {useZipFromLink(path,"")}
+func useZipFromLink(path,sourceLink string) {
 	if linkOpen {
 		closeLinkPanel()
 	}
@@ -1125,8 +1127,17 @@ func useZip(path string) {
 		return
 	}
 	r, _, _, e := cachedLatestFor(activeProfile,activeEdition,false)
+	confirmed:=false
+	if e==nil&&!releaseAllowed(r,p.Game,p.Morph,"discord-manual"){
+		message("Эта версия отмечена как устаревшая или заменена более новой. Установка отменена.",0x30)
+		return
+	}
 	if e == nil && published(r, p.Game, p.Morph) {
-		p.Source = "website"
+		p.Source = publishedArchiveOrigin(r,p.Game,p.Morph,sourceLink)
+		if p.Source!="website" {
+			if message("Установка из стороннего источника\r\n\r\nСайт подтверждает номера версий, но не подлинность этого архива. Подтверди, что архив получен по официальной ссылке автора.\r\n\r\nПри замене прежние файлы временно сохраняются; другие аддоны не изменяются. Продолжить?",0x134)!=6{return}
+			confirmed=true
+		}
 	} else {
 		if message("Сайт не подтвердил эту пару версий.\r\n\r\nWoW: "+p.Game+"\r\niMorph: "+p.Morph+"\r\n\r\nПодтверди, что лично сверил оба номера в официальном #release-notes ("+activeProfile.Label+" / "+activeEdition+") и скачал именно этот ZIP по ссылке автора. Имя архива и SHA-256 не доказывают подлинность.\r\n\r\nПодтвердить вручную через Discord?", 0x134) != 6 {
 			return
@@ -1150,12 +1161,16 @@ func useZip(path string) {
 		}
 		message("Файлы уже совпадают с архивом. Переустановка не нужна.", 0x40)
 	} else {
-		if message("Установить обновление iMorph?\r\n\r\nОбновим iMorph и его аддон, если он есть в архиве. Временно сохраним старые файлы; неизвестные и изменённые файлы не удаляются. Другие аддоны не изменятся.\r\n\r\nИспользуй только архив из официального релиза.", 0x24) != 6 {
+		if !confirmed&&message("Установить обновление iMorph?\r\n\r\nОбновим iMorph и его аддон, если он есть в архиве. Временно сохраним старые файлы; неизвестные и изменённые файлы не удаляются. Другие аддоны не изменятся.\r\n\r\nИспользуй только архив из официального релиза.", 0x24) != 6 {
 			return
 		}
 		b, e := update(p)
 		if e != nil {
 			message(updateFailure(e.Error(), b), 0x10)
+			if _,pendingErr:=os.Lstat(filepath.Join(base,pendingExternalName));!os.IsNotExist(pendingErr){
+				message("Установка не завершена. Лаунчер будет закрыт, чтобы не изменять файлы до восстановления. Открой его при закрытом WoW.",0x30)
+				user.NewProc("DestroyWindow").Call(hwnd)
+			}
 			return
 		}
 		installAddonAfterUpdate(b)
@@ -1578,8 +1593,8 @@ func wnd(h, m, w, l uintptr) uintptr {
 			textSet(foundLabel, "Проверяем совместимость перед установкой.")
 			setButton(launchBtn, "Подготовка установки…")
 			enable.Call(launchBtn, 0)
-			useZip(result.path)
-			refresh()
+			useZipFromLink(result.path,result.link)
+			if live,_,_:=user.NewProc("IsWindow").Call(hwnd);live!=0{refresh()}
 		}
 		return 0
 	case 0x10:

@@ -62,3 +62,14 @@ func TestReleasePageCacheAcrossProfilesAndEditions(t *testing.T){
 	now=now.Add(releaseCacheTTL)
 	if body,_,_,e:=c.get(false,clock,func()(string,error){return "",errors.New("offline")});e==nil||body!=""{t.Fatal("expired cache used",e)}
 }
+
+func TestPublishedArchiveOrigin(t *testing.T){
+	r:=[]Release{{Game:"g",Morph:"m",BaseURL:fixtureLink}}
+	for _,v:=range []struct{g,m,link,want string}{
+		{"g","m","","manual-zip"},{"g","m",fixtureLink,"website"},{"g","m","other","manual-link"},{"g","other",fixtureLink,"manual-link"},{"other","m",fixtureLink,"manual-link"},
+	}{
+		if got:=publishedArchiveOrigin(r,v.g,v.m,v.link);got!=v.want{t.Fatal(v,got)}
+	}
+	r[0].Outdated=true
+	if publishedArchiveOrigin(r,"g","m",fixtureLink)!="manual-link"{t.Fatal("outdated link accepted")}
+}

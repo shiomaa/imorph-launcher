@@ -41,3 +41,7 @@ jobs:
       - name: Verify installation lease across Windows processes
         shell: pwsh
         run: go test -v -timeout 90s -run '^TestInstallationLease' install_lock_windows.go install_lock_windows_test.go
+
+      - name: Verify external recovery on native Windows filesystem
+        shell: pwsh
+        run: go test -v -timeout 120s -run '^(TestRecoverExternal|TestExternalJournalRejectsInvalidPath|TestLoadAtRejectsMalformedOrOversized|TestArchiveHeaderLimits)$' site.go view.go updateguard.go manifest.go addons.go mega.go site_links.go layout.go raster.go settings_helpers.go profiles.go selfupdate.go artwork.go external_transaction.go external_transaction_test.go manifest_test.go

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"crypto/sha256"
 	"fmt"
 	"os"
@@ -124,4 +125,20 @@ func TestManifestRejectsLinkedRootAndAncestor(t *testing.T){
 	ancestor:=filepath.Join(parent,"outer")
 	if e:=os.Symlink(outer,ancestor);e!=nil{t.Fatal(e)}
 	if checkManifest(filepath.Join(ancestor,"nested"),m)==nil{t.Fatal("linked ancestor accepted")}
+}
+
+func TestArchiveHeaderLimits(t *testing.T){
+	makeFile:=func(n string)*zip.File{return &zip.File{FileHeader:zip.FileHeader{Name:n}}}
+	for _,v:=range []struct{names []string;ok bool}{
+		{[]string{"package/","package/iMorph.dll","package/RuniMorph.exe"},true},
+		{[]string{"package/iMorph.dll","../outside"},false},
+		{[]string{"package/iMorph.dll","package/IMORPH.DLL"},false},
+		{[]string{"COM¹.txt"},false},{[]string{"CON .txt"},false},{[]string{"CONOUT$"},false},
+	}{
+		var entries []*zip.File;for _,n:=range v.names{entries=append(entries,makeFile(n))}
+		if got:=validateArchiveHeaders(entries)==nil;got!=v.ok{t.Fatal(v,got)}
+	}
+	if validateArchiveHeaders(make([]*zip.File,maxArchiveEntries+1))==nil{t.Fatal("too many entries accepted")}
+	f:=makeFile("link");f.SetMode(os.ModeSymlink|0777)
+	if validateArchiveHeaders([]*zip.File{f})==nil{t.Fatal("symlink accepted")}
 }
