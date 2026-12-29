@@ -61,3 +61,9 @@ Scope: static review of core file installation, manifest and ZIP handling, addon
 - RC1 requires completed relevant recovery, provenance, concurrency and filesystem tests, a working Windows installer/update path and honest documentation of residual limitations.
 - 1.0 remains conditional on real Windows/game usage, patch-cycle validation where feasible and a decision about distribution signing and third-party artwork rights.
 - No application code was changed by this review. No new runtime or performance tests were performed; the successful CI results above are from the already published beta.
+
+## Development follow-up — A2, shared installation lease
+
+A single machine-wide named Windows kernel object now coordinates new launcher and setup builds, independent of the executable directory. The launcher acquires it before profile migration or other writes. Manual setup holds it for the wizard lifetime; self-update waits for the old process, acquires the lease, completes replacement, then releases it before restarting the launcher. Competing processes fail closed with a readable message. The OS releases the non-inheritable handle on process termination. No persistent lock file or resident service is introduced.
+
+Windows CI exercises same-process contention, cross-process contention, normal release and forced process exit using an isolated test name. This is a development change, not a published release. Actual launcher/setup integration and old-to-new update handoff remain release-gate tests. Older binaries that predate the lease do not cooperate; close them before manual setup. A deliberately created or inaccessible kernel object can block the app; the lease is not an authentication or security boundary. A competing start during handoff can win after replacement completes, but cannot overlap protected writes.

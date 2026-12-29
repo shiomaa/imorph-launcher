@@ -14,7 +14,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parent
 CORE = 'site.go view.go updateguard.go manifest.go addons.go mega.go site_links.go layout.go raster.go settings_helpers.go profiles.go selfupdate.go artwork.go'.split()
 TESTS = 'site_test.go view_test.go updateguard_test.go manifest_test.go addons_test.go mega_test.go layout_test.go raster_test.go settings_helpers_test.go profiles_test.go selfupdate_test.go artwork_test.go'.split()
-WINDOWS = 'main.go native_layout.go native_icons.go native_message.go profile_windows.go selfupdate_windows.go artwork_windows.go'.split()
+WINDOWS = 'main.go native_layout.go native_icons.go native_message.go profile_windows.go selfupdate_windows.go artwork_windows.go install_lock_windows.go'.split()
 FLAGS = ['-trimpath', '-ldflags=-s -w -H=windowsgui']
 
 def run(args, cwd=ROOT, env=None):
@@ -55,6 +55,7 @@ def main():
         setup_src = temp / 'setup'
         setup_src.mkdir()
         (setup_src / 'main.go').write_text(setup, encoding='utf-8')
+        shutil.copyfile(ROOT / 'install_lock_windows.go', setup_src / 'install_lock_windows.go')
         (setup_src / 'launcher.exe.gz').write_bytes(gzip.compress(payload, mtime=0))
         shutil.copyfile(resource, setup_src / 'icon.syso')
         installer = dest / f'iMorphLauncher_Setup_{version}.exe'

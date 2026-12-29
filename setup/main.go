@@ -386,9 +386,18 @@ func selfUpdateMode(args []string) error {
 	} else if err != syscall.Errno(87) {
 		return fmt.Errorf("Не удалось проверить завершение старого лаунчера: %v", err)
 	}
+	// The previous launcher has exited. Acquire the same lease before
+	// modifying shared state; a competing launcher/setup may have won the race.
+	release, e := acquireInstallationLease(installationLockName)
+	if e != nil {
+		return e
+	}
+	defer release()
 	if e = installFiles(dir); e != nil {
 		return e
 	}
+	// All writes are complete. Release before starting the new launcher.
+	release()
 	cmd := exec.Command(target)
 	cmd.Dir = dir
 	if e = cmd.Start(); e != nil {
@@ -405,6 +414,14 @@ func main() {
 		}
 		return
 	}
+	// Manual setup is mutually exclusive with the launcher and other setup
+	// windows. Keep the lease through shortcuts and install-path persistence.
+	release, err := acquireInstallationLease(installationLockName)
+	if err != nil {
+		dialog(err.Error(), 0x30)
+		return
+	}
+	defer release()
 	if b, e := os.ReadFile(filepath.Join(base, "iMorphLauncherInstallDir.txt")); e == nil {
 		if d, e := validateDir(string(b)); e == nil {
 			selectedDir = d

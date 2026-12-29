@@ -28,3 +28,5 @@ Application icon: build.py stages the selected Go sources and links icon.syso in
 0.16.3: all new installations use C:\GamingTools\Profiles\<game>\<edition>\iMorph. A verified legacy Retail Base profile is copied and verified before the old data is archived under Backup/retail-base-legacy-*. Migration waits until a launcher startup with all WoW windows closed. Unverified or conflicting legacy data is left in place. Do not remove the legacy Icons directory if an older shortcut still references it.
 
 0.16.4: exact known-package backups from successful operations may be discarded, never an unknown or modified tree. Existing historical backups and migration backups are not pruned. Installer rotates new backups into Backup/iMorphLauncher.previous.exe. Interrupted or failed operations may leave recovery copies; automatic crash recovery is not implemented.
+
+Development: launcher and setup compile the same install_lock_windows.go file. The machine-wide lease protects shared C:\GamingTools state. Windows CI runs cross-process contention and crash-release tests. Close pre-lease launcher versions before manual setup.

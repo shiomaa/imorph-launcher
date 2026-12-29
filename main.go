@@ -1920,7 +1920,16 @@ type msg struct {
 func main() {
 	runtime.LockOSThread()
 	initDPI()
-	_ = os.MkdirAll(base, 0755)
+	release, err := acquireInstallationLease(installationLockName)
+	if err != nil {
+		systemMessage(err.Error(), 0x30)
+		return
+	}
+	defer release()
+	if err := os.MkdirAll(base, 0755); err != nil {
+		systemMessage("Не удалось создать папку лаунчера: "+err.Error(), 0x10)
+		return
+	}
 	initProfiles()
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
