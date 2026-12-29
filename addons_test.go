@@ -250,3 +250,27 @@ func TestSwitchAddonRefusesUnrecognizedOpposite(t *testing.T){
 	if _,e:=os.Stat(filepath.Join(old,"keep"));e!=nil{t.Fatal(e)}
 	if _,e:=os.Stat(filepath.Join(root,"iMorph"));!os.IsNotExist(e){t.Fatal("new folder created",e)}
 }
+
+func TestSwitchBackToBaseWhenTargetAlreadyMatches(t *testing.T){
+	src,wow,m:=addonFixture(t,"iMorph")
+	if _,e:=syncAddons(src,wow,m);e!=nil{t.Fatal(e)}
+	root:=filepath.Join(filepath.Dir(wow),"Interface","AddOns")
+	other:=filepath.Join(root,"iMorphNet")
+	if e:=os.MkdirAll(other,0755);e!=nil{t.Fatal(e)}
+	if e:=os.WriteFile(filepath.Join(other,"iMorphNet.toc"),[]byte("existing"),0600);e!=nil{t.Fatal(e)}
+	if _,needed,e:=addonStatus(wow,m);e!=nil||!needed{t.Fatal(needed,e)}
+	if _,e:=syncAddons(src,wow,m);e!=nil{t.Fatal(e)}
+	if _,e:=os.Stat(other);!os.IsNotExist(e){t.Fatal("opposite addon remains active",e)}
+	if _,needed,e:=addonStatus(wow,m);e!=nil||needed{t.Fatal(needed,e)}
+}
+func TestSwitchAddonBackupFailureDoesNotRemoveOld(t *testing.T){
+	src,wow,m:=addonFixture(t,"iMorphNet")
+	root:=filepath.Join(filepath.Dir(wow),"Interface","AddOns")
+	old:=filepath.Join(root,"iMorph")
+	if e:=os.MkdirAll(old,0755);e!=nil{t.Fatal(e)}
+	if e:=os.WriteFile(filepath.Join(old,"iMorph.toc"),[]byte("old"),0600);e!=nil{t.Fatal(e)}
+	if e:=os.WriteFile(filepath.Join(filepath.Dir(root),"iMorphLauncherBackups"),[]byte("blocked"),0600);e!=nil{t.Fatal(e)}
+	if _,e:=syncAddons(src,wow,m);e==nil{t.Fatal("backup failure accepted")}
+	b,e:=os.ReadFile(filepath.Join(old,"iMorph.toc"));if e!=nil||string(b)!="old"{t.Fatal("old addon lost",e)}
+	if _,e:=os.Stat(filepath.Join(root,"iMorphNet"));!os.IsNotExist(e){t.Fatal("new addon installed on failure",e)}
+}

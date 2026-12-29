@@ -99,3 +99,7 @@ func lowerEditions(product, selected string) []string {
 	}
 	return nil
 }
+
+func reuseReleaseAllowed(game, registeredGame, morph string, releases []Release) bool {
+	return game!=""&&game==registeredGame&&morph!=""&&published(releases,game,morph)&&releaseAllowed(releases,game,morph,"website")
+}

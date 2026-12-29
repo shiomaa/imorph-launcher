@@ -123,3 +123,12 @@ func TestExpandedEditionsRetailOnly(t *testing.T){
 	}
 	if len(lowerEditions("retail","Menu"))!=2||len(lowerEditions("era","Menu"))!=0{t.Fatal("lower edition scope")}
 }
+
+func TestReuseReleaseRequiresCurrentPublishedBuild(t *testing.T){
+	r:=[]Release{{Game:"12.1.7.71586",Morph:"1.5.395"}}
+	g:="12.1.7.71586"
+	if !reuseReleaseAllowed(g,g,"1.5.395",r){t.Fatal("valid release rejected")}
+	if reuseReleaseAllowed(g,"12.0.1.66384","1.5.395",r)||reuseReleaseAllowed(g,g,"1.5.394",r)||reuseReleaseAllowed(g,g,"1.5.395",nil){t.Fatal("wrong or unverified release accepted")}
+	if reuseReleaseAllowed(g,g,"1.5.395",append(r,Release{Game:g,Morph:"1.5.396"})){t.Fatal("obsolete edition reused")}
+	if reuseReleaseAllowed(g,g,"1.5.395",[]Release{{Game:g,Morph:"1.5.395",Outdated:true}}){t.Fatal("outdated edition reused")}
+}

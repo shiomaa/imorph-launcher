@@ -724,9 +724,9 @@ func refreshMode(force bool) {
 					c:=loadAt(cs)
 					// Require current, published version and verified local files;
 					// never reuse an unregistered or manually inferred edition.
-					if c.Game!=g||!published(r,g,c.Morph)||!releaseAllowed(r,g,c.Morph,"website")||checkManifest(cd,c.Files)!=nil{continue}
+					if !reuseReleaseAllowed(g,c.Game,c.Morph,r)||checkManifest(cd,c.Files)!=nil{continue}
 					cr,_,_,ce:=cachedLatestFor(profile,candidate,false)
-					if ce==nil&&published(cr,g,c.Morph)&&releaseAllowed(cr,g,c.Morph,"website"){reuse=candidate;break}
+					if ce==nil&&reuseReleaseAllowed(g,c.Game,c.Morph,cr){reuse=candidate;break}
 				}
 			}
 			for _,candidate:=range lowerEditions(profile.ID,edition){
