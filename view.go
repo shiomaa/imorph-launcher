@@ -128,3 +128,46 @@ func preparationPresenceView(verified bool, running int, body string)(View,bool)
 	}
 	return v,true
 }
+
+// Plain-language summary intentionally excludes paths, hashes and artwork.
+type detailsSummary struct{
+	Game, Build, Selected, Effective, Installed, Latest, Source, Checked, Registered string
+	Count int
+	Valid, Compatible, AddonKnown, AddonNeedsWork, AddonError bool
+}
+func(d detailsSummary) text()string{
+	value:=func(s string)string{if s==""{return "Не определено"};return s}
+	variant:=d.Selected
+	if d.Effective!=""&&d.Effective!=d.Selected{variant=d.Effective+" (выбран "+d.Selected+")"}
+	installed:=d.Installed
+	if installed==""{installed="Не зарегистрирован"}
+	files:="Проверка не пройдена"
+	if d.Count==0{files="Нет данных для проверки"}else if d.Valid{files=fmt.Sprintf("%d из %d файлов совпадают",d.Count,d.Count)}
+	addon:="Нет данных"
+	if d.AddonError{addon="Не удалось проверить"}else if d.AddonNeedsWork{addon="Требуется подготовка iMorph"}else if d.AddonKnown{addon="В порядке"}
+	status:="Совместимость не подтверждена"
+	if d.Compatible{status="Версия совместима по данным проверки"}
+	return strings.Join([]string{
+		status,"",
+		"World of Warcraft",
+		"Версия игры: "+value(d.Game),
+		"Сборка: "+value(d.Build),"",
+		"iMorph",
+		"Вариант: "+value(variant),
+		"Установленная версия: "+installed,
+		"Версия для этой сборки: "+value(d.Latest),
+		"Целостность: "+files,
+		"Игровые файлы: "+addon,"",
+		"Обновления",
+		"Источник проверки: imorph.dev",
+		"Источник установки: "+value(d.Source),
+		"Последняя проверка сайта: "+value(d.Checked),
+		"Последняя регистрация файлов: "+value(d.Registered),
+	},"\r\n")
+}
+func detailsReleaseLabel(game string,releases []Release,siteOK bool)string{
+	if game==""{return "Сборка не определена"}
+	if !siteOK{return "Не удалось проверить"}
+	if !hasGame(releases,game){return "Не опубликована"}
+	return bestRelease(releases,game).Morph
+}

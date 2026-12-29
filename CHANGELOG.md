@@ -1,3 +1,8 @@
+## 0.15.9 — Clear compatibility details
+
+- Separate plain-language game, version, file integrity and update-source information from technical diagnostics. Show the effective edition, distinguish unavailable release metadata from an incompatible build, and report successful file counts only after full verification.
+- Provide a separate native technical details view and explicit clipboard copy action. Keep registration time labeled as registration, not necessarily installation. No changes to launch, network, update or background behavior.
+
 ## 0.15.8 — Simplified preparation state
 
 - Present a single iMorph preparation action instead of addon switching terminology. Keep detailed addon status in diagnostics, and distinguish preparation from release updates.

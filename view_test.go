@@ -1,6 +1,6 @@
 package main
 
-import "testing"
+import ("testing";"strings")
 
 func TestViewStates(t *testing.T) {
 	tests := []struct {
@@ -147,4 +147,19 @@ func TestPreparationPresence(t *testing.T){
 	v:=reusedEditionView(addonPreparationView(),"Menu","Base")
 	if v.Button!="Подготовить iMorph"{t.Fatal(v)}
 	if ready,enabled:=preparationPresenceView(true,0,v.Body);!enabled||ready.Body!=v.Body{t.Fatal(ready)}
+}
+
+func TestDetailsSummaryClearAndTruthful(t *testing.T){
+	d:=detailsSummary{Game:"Retail / Midnight",Build:"12.1.7.71586",Selected:"Base",Effective:"Menu",Installed:"1.5.395",Latest:"1.5.395",Source:"imorph.dev",Count:4,Valid:true,Compatible:true,AddonKnown:true}
+	s:=d.text()
+	for _,want:=range []string{"Menu (выбран Base)","4 из 4 файлов совпадают","Игровые файлы: В порядке","Источник проверки: imorph.dev"}{if !strings.Contains(s,want){t.Fatal(want,s)}}
+	for _,bad:=range []string{"SHA-256","Фон:","Папка:"}{if strings.Contains(s,bad){t.Fatal(bad,s)}}
+	d.Valid=false;d.Compatible=false;d.AddonKnown=false;d.AddonNeedsWork=true
+	if s=d.text();strings.Contains(s,"4 из 4")||!strings.Contains(s,"Требуется подготовка iMorph"){t.Fatal(s)}
+	d=detailsSummary{}
+	if s=d.text();!strings.Contains(s,"Нет данных для проверки")||strings.Contains(s,"0 из 0"){t.Fatal(s)}
+}
+func TestDetailsReleaseLabel(t *testing.T){
+	r:=[]Release{{Game:"1",Morph:"2"},{Game:"3",Morph:"4"}}
+	if detailsReleaseLabel("1",r,true)!="2"||detailsReleaseLabel("5",r,true)!="Не опубликована"||detailsReleaseLabel("1",r,false)!="Не удалось проверить"{t.Fatal("incorrect release summary")}
 }

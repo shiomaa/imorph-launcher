@@ -346,3 +346,23 @@ func showNativeDialog(s string, flags uintptr, choices []modalChoice, fields []m
 	modalYes, modalNo, modalTitle, modalBody = 0, 0, 0, 0
 	return modalResult, true
 }
+
+// Copy only on explicit request; the clipboard owns memory after SetClipboardData.
+func copyDiagnostic(s string)bool{
+	u,e:=syscall.UTF16FromString(s);if e!=nil{return false}
+	h,_,_:=kernel.NewProc("GlobalAlloc").Call(2,uintptr(len(u)*2))
+	if h==0{return false}
+	owned:=true
+	defer func(){if owned{kernel.NewProc("GlobalFree").Call(h)}}()
+	p,_,_:=kernel.NewProc("GlobalLock").Call(h)
+	if p==0{return false}
+	copy(unsafe.Slice((*uint16)(unsafe.Pointer(p)),len(u)),u)
+	kernel.NewProc("GlobalUnlock").Call(h)
+	ok,_,_:=user.NewProc("OpenClipboard").Call(hwnd)
+	if ok==0{return false}
+	defer user.NewProc("CloseClipboard").Call()
+	if ok,_,_:=user.NewProc("EmptyClipboard").Call();ok==0{return false}
+	if ok,_,_:=user.NewProc("SetClipboardData").Call(13,h);ok==0{return false}
+	owned=false
+	return true
+}

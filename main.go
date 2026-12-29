@@ -543,6 +543,7 @@ var alternativesOpen bool
 var homeAlternatives []uintptr
 var currentAction string
 var lastDetails string
+var lastDetailsSummary string
 var statusColor uintptr = 0xD6B6A0
 var backgroundBrush, cardBrush, navBrush uintptr
 var gameCaption, morphCaption uintptr
@@ -684,6 +685,7 @@ func refreshMode(force bool) {
 	textSet(statusLabel, "Проверка совместимости")
 	textSet(foundLabel, "Проверяем установленную игру и файлы iMorph.")
 	lastDetails="Проверка выбранного профиля…"
+	lastDetailsSummary=""
 	textSet(info,lastDetails)
 	statusColor = rgb(166, 169, 193)
 	secondaryControls = nil
@@ -783,7 +785,7 @@ func finishRefresh(){
 	if s.Morph == "" {
 		date = "—"
 	}
-	source := "сайт"
+	source := "imorph.dev"
 	if s.Source == "discord-manual" {
 		source = "Discord (ручная сверка)"
 	} else if s.Source == "" {
@@ -801,6 +803,15 @@ func finishRefresh(){
 	textSet(info,lastDetails+"\r\nФон: "+artworkStatus(activeProfile.ID))
 	foundPath = result.archive
 	canLaunch := allowedWithHashes(s, g, r, validFiles)
+	checked:="Не удалось проверить"
+	if g!=""&&e==nil&&!result.checkedAt.IsZero(){checked=result.checkedAt.Local().Format("02.01.2006 15:04")}
+	if g==""{checked="Сборка не определена"}
+	lastDetailsSummary=(detailsSummary{
+		Game:activeProfile.Label,Build:g,Selected:activeEdition,Effective:effectiveEdition(),
+		Installed:s.Morph,Latest:detailsReleaseLabel(g,r,e==nil),Source:source,Checked:checked,Registered:date,
+		Count:len(s.Files),Valid:validFiles,Compatible:canLaunch,
+		AddonKnown:addonText=="файлы аддона совпадают с архивом",AddonNeedsWork:addonMissing,AddonError:addonErr!=nil,
+	}).text()
 	v := viewFor(g, s.Game, s.Morph, validFiles, canLaunch, e == nil, hasGame(r, g), foundPath != "")
 	if len(s.Files) == 0 && s.Morph != "" && s.Game == g && releaseAllowed(r, g, s.Morph, s.Source) {
 		v = View{"Нужна проверка файлов", "Для проверки необходим исходный ZIP. Совпадающие файлы не будут заменены.", "Проверить файлы", "register", "update", false, false, true}
@@ -1358,9 +1369,26 @@ func toggleSettings() {
 	applyPanels()
 }
 func toggleDetails() {
-	body:=lastDetails
+	body:=lastDetailsSummary
 	if body==""{body="Проверка выбранного профиля ещё не завершена."}
-	message("Подробнее\r\n\r\n"+body+"\r\nФон: "+artworkStatus(activeProfile.ID),0x40)
+	technical:=lastDetails
+	if technical==""{technical=body}
+	technical="iMorph Launcher "+launcherVersion+"\r\n"+technical+"\r\nФон: "+artworkStatus(activeProfile.ID)
+	detailed:=false
+	for{
+		title,content:="Подробнее",body
+		choice:=modalChoice{281,"Техническая информация","Контрольные суммы, пути и причины ошибок.","info"}
+		if detailed{title,content="Техническая информация",technical;choice=modalChoice{282,"Назад","Вернуться к основным сведениям.","info"}}
+		c,ok:=showStyledMessage(title+"\r\n\r\n"+content,0x40,choice,modalChoice{283,"Копировать диагностику","Скопировать сведения в буфер обмена.","file"})
+		if !ok{message(title+"\r\n\r\n"+content,0x40);return}
+		switch c{
+		case 281:detailed=true
+		case 282:detailed=false
+		case 283:
+			if copyDiagnostic(technical){message("Диагностика скопирована.",0x40)}else{message("Не удалось скопировать диагностику. Буфер обмена недоступен.",0x30)}
+		default:return
+		}
+	}
 }
 func chooseWow() {
 	p := choose(false)
@@ -1878,7 +1906,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.15.8")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.15.9")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))
