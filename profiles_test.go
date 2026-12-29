@@ -155,3 +155,17 @@ func TestReuseEditionForeverAndOtherProfiles(t *testing.T){
 	if reuseEditionAllowed("forever","Net","Menu",game,game,morph,selected,candidate,map[string]string{"iMorph/iMorph.toc":"fixture"}){t.Fatal("wrong addon structure")}
 	if reuseEditionAllowed("unknown","Base","Menu",game,game,morph,selected,candidate,files){t.Fatal("unknown profile")}
 }
+
+func TestPreferExpandedEditionAvoidsRedundantAddonSwitch(t *testing.T){
+	for _,x:=range []struct{name string; exact,needs,fallback,ready,err,want bool}{
+		{"ready exact",true,false,false,true,false,false},
+		{"Base needs switch but Menu ready",true,true,false,true,false,true},
+		{"both need addon",true,true,false,false,false,false},
+		{"missing exact first fallback",false,false,false,false,false,true},
+		{"missing exact prefer ready",false,false,true,true,false,true},
+		{"keep first unready fallback",false,false,true,false,false,false},
+		{"candidate addon error",false,false,false,true,true,false},
+	}{
+		if got:=preferExpandedEdition(x.exact,x.needs,x.fallback,x.ready,x.err);got!=x.want{t.Fatal(x,got)}
+	}
+}

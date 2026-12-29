@@ -65,7 +65,7 @@ func updateSummary(action,game,morph string,siteOK,siteHasGame bool)(string,stri
 	if !siteOK{return "Не удалось проверить","wait"}
 	switch action{
 	case "launch":return "Не требуется","ready"
-	case "addon":return "Требуется обновить аддон","update"
+	case "addon":return "Требуется подготовка","update"
 	case "register","details":return "Требуется проверка файлов","wait"
 	case "found":return "Найден локальный архив","update"
 	case "manualLink":return "Нужна ссылка на архив","wait"
@@ -81,8 +81,10 @@ func reusedEditionView(v View, installed, selected string) View {
 		v.Button="Запустить "+installed
 		v.Body=installed+" уже установлен. Повторная загрузка "+selected+" не требуется."
 	case "addon":
-		v.Button="Подготовить аддон "+installed
-		v.Body=installed+" уже установлен. Требуется подготовить его аддон."
+		if v.Button=="Переключить аддон"{v.Body=installed+" уже установлен. Для смены аддона WoW должен быть закрыт."}else{
+			v.Button="Подготовить аддон "+installed
+			v.Body=installed+" уже установлен. Требуется подготовить его аддон."
+		}
 	}
 	return v
 }
@@ -107,4 +109,9 @@ func launchPresenceView(game gameRunView,morph,body,button,local string)launchPr
 		v.MorphWarning=true
 	}
 	return v
+}
+
+func addonPreparationView(switchRequired bool)View{
+	if switchRequired{return View{"Требуется смена аддона","iMorph совместим. Для смены аддона WoW должен быть закрыт.","Переключить аддон","addon","update",false,false,false}}
+	return View{"Требуется подготовка аддона","iMorph совместим. Аддон требует установки или обновления.","Подготовить аддон","addon","update",false,false,false}
 }

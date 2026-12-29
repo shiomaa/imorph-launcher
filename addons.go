@@ -300,6 +300,8 @@ func installOneAddon(source, root string, spec addonSpec) error {
 	return nil
 }
 
+const addonSwitchStatus="нужна смена активного аддона"
+
 func addonStatus(wow string, manifest map[string]string) (string, bool, error) {
 	specs, e := addonSpecs(manifest)
 	if e != nil {
@@ -318,7 +320,7 @@ func addonStatus(wow string, manifest map[string]string) (string, bool, error) {
 	}
 	conflicts,e:=conflictingAddons(root,specs)
 	if e!=nil{return "",false,e}
-	if len(conflicts)>0{return "нужна смена активного аддона",true,nil}
+	if len(conflicts)>0{return addonSwitchStatus,true,nil}
 	if len(missing) > 0 {
 		return "нужна установка или обновление", true, nil
 	}

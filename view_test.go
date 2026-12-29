@@ -133,3 +133,10 @@ func TestLaunchPresence(t *testing.T){
 	stopped:=launchPresenceView(closed,"loaded","Проверено","Запустить Menu","Menu · совместим")
 	if stopped.Enabled||stopped.Title!=closed.Title||stopped.Morph!="Menu · совместим"{t.Fatal(stopped)}
 }
+
+func TestAddonPreparationDistinguishesSwitch(t *testing.T){
+	v:=addonPreparationView(true)
+	if v.Action!="addon"||v.Title!="Требуется смена аддона"||v.Button!="Переключить аддон"{t.Fatal(v)}
+	if v=reusedEditionView(v,"Menu","Base");v.Button!="Переключить аддон"{t.Fatal(v)}
+	if v=addonPreparationView(false);v.Button!="Подготовить аддон"||v.Action!="addon"{t.Fatal(v)}
+}

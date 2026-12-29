@@ -691,6 +691,7 @@ func refreshMode(force bool) {
 	alternativesOpen = false
 	setButton(alternateBtn, "Установка iMorph")
 	textSet(morphStatusLabel, "Проверка…")
+	textSet(siteCaption,"Обновление iMorph")
 	textSet(siteStatusLabel,"Проверка…")
 	siteValueColor=rgb(166,169,193)
 	morphValueColor = rgb(166,169,193)
@@ -712,24 +713,31 @@ func refreshMode(force bool) {
 		at,am,ae:=addonStatus(game,s.Files)
 		archive:=findZipFor(g,s,f=="SHA-256 совпадают",edition)
 		reuse,lower:="",""
-		if g!=""&&e==nil&&!allowedWithHashes(s,g,r,f=="SHA-256 совпадают"){
+		exactAllowed:=allowedWithHashes(s,g,r,f=="SHA-256 совпадают")
+		exactNeedsAddon:=am&&ae==nil
+		if g!=""&&e==nil&&(!exactAllowed||exactNeedsAddon){
+			selectedReleases:=r
 			for _,candidate:=range expandedEditions(profile.ID,edition){
 				cd,cs,_:=profilePaths(base,profile,candidate)
 				c:=loadAt(cs)
-				if !reuseReleaseAllowed(g,c.Game,c.Morph,r)||checkManifest(cd,c.Files)!=nil||!hasExpandedAddon(c.Files){continue}
+				if !reuseReleaseAllowed(g,c.Game,c.Morph,selectedReleases)||checkManifest(cd,c.Files)!=nil||!hasExpandedAddon(c.Files){continue}
 				cr,ca,cc,ce:=cachedLatestFor(profile,candidate,false)
-				if ce==nil&&reuseEditionAllowed(profile.ID,edition,candidate,g,c.Game,c.Morph,r,cr,c.Files){
-					reuse=candidate
-					s,r,checkedAt,cached=c,cr,ca,cc
-					f="SHA-256 совпадают"
-					at,am,ae=addonStatus(game,c.Files)
-					archive=""
-					break
-				}
+				if ce!=nil||!reuseEditionAllowed(profile.ID,edition,candidate,g,c.Game,c.Morph,selectedReleases,cr,c.Files){continue}
+				ct,cm,cerr:=addonStatus(game,c.Files)
+				ready:=!cm&&cerr==nil
+				if !preferExpandedEdition(exactAllowed,exactNeedsAddon,reuse!="",ready,cerr!=nil){continue}
+				reuse=candidate
+				s,r,checkedAt,cached=c,cr,ca,cc
+				f="SHA-256 совпадают"
+				at,am,ae=ct,cm,cerr
+				archive=""
+				if ready{break}
 			}
-			for _,candidate:=range lowerEditions(profile.ID,edition){
-				cd,cs,_:=profilePaths(base,profile,candidate);c:=loadAt(cs)
-				if c.Game==g&&c.Morph!=""&&checkManifest(cd,c.Files)==nil{lower=candidate;break}
+			if !exactAllowed&&reuse==""{
+				for _,candidate:=range lowerEditions(profile.ID,edition){
+					cd,cs,_:=profilePaths(base,profile,candidate);c:=loadAt(cs)
+					if c.Game==g&&c.Morph!=""&&checkManifest(cd,c.Files)==nil{lower=candidate;break}
+				}
 			}
 		}
 		refreshResults<-refreshResult{s,g,r,e,f,at,archive,am,ae,checkedAt,cached,reuse,lower}
@@ -800,7 +808,7 @@ func finishRefresh(){
 	if v.Action == "launch" && addonErr != nil {
 		v = View{"Не удалось проверить аддон", "Не удалось проверить папку аддона. Подробности — внизу окна.", "Подробнее", "details", "error", false, false, false}
 	} else if v.Action == "launch" && addonMissing {
-		v = View{"Требуется обновление аддона", "Файлы iMorph проверены. Аддон требует установки или обновления.", "Обновить аддон", "addon", "update", false, false, false}
+		v = addonPreparationView(addonText==addonSwitchStatus)
 	}
 	downloadLink, downloadGame, downloadMorph = "", "", ""
 	if e==nil && g!="" && len(r)>0 {
@@ -861,6 +869,8 @@ func finishRefresh(){
 	morphValueColor=rgb(245,194,104)
 	if canLaunch {morphValueColor=rgb(99,220,163)} else if local=="Не установлен" {morphValueColor=rgb(125,181,250)} else if local=="Файлы не проверены" {morphValueColor=rgb(248,112,127)}
 	siteLabel,siteTone:=updateSummary(v.Action,g,s.Morph,e==nil,hasGame(r,g))
+	textSet(siteCaption,"Обновление iMorph")
+	if v.Action=="addon"{textSet(siteCaption,"Аддон iMorph");if addonText==addonSwitchStatus{siteLabel="Требуется смена"}}
 	siteValueColor=rgb(245,194,104)
 	if siteTone=="ready"{siteValueColor=rgb(99,220,163)}else if siteTone=="update"{siteValueColor=rgb(125,181,250)}
 	textSet(siteStatusLabel,siteLabel)
@@ -1866,7 +1876,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.15.6")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.15.7")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))

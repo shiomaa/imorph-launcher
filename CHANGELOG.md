@@ -1,3 +1,9 @@
+## 0.15.7 — Avoid unnecessary addon switching
+
+- Keep a verified exact edition if its addon is ready. If its addon needs preparation, prefer an independently verified expanded edition whose addon already matches, without changing files. When the exact edition is unavailable, prefer ready expanded editions over candidates requiring addon work.
+- Distinguish switching the active addon from installing or updating addon files; show an addon-specific status rather than implying an iMorph release update. Existing backup and launch checks are unchanged.
+- Retain native version lookup and shared page cache from 0.15.6. In-game timing and edition behavior still require user validation.
+
 ## 0.15.6 — Faster compatibility checks
 
 - Read the WoW ProductVersion through the native Windows version API, retaining PowerShell fallback for unavailable or ambiguous version strings. No executable launch or file hash caching.

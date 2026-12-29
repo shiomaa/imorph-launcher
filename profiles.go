@@ -123,3 +123,13 @@ func reuseEditionAllowed(product,selected,candidate,game,registeredGame,morph st
 	}
 	return linked(selectedReleases)&&linked(candidateReleases)
 }
+
+// Keep a ready exact edition. If its addon needs work, reuse an expanded
+// edition only when its own verified addon already matches the game.
+// Without a usable exact edition, prefer a ready expanded edition over
+// the first candidate that still needs addon preparation.
+func preferExpandedEdition(exactAllowed,exactNeedsAddon,hasFallback,candidateReady,candidateError bool)bool{
+	if candidateError{return false}
+	if exactAllowed{return exactNeedsAddon&&candidateReady}
+	return candidateReady||!hasFallback
+}
