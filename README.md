@@ -20,6 +20,26 @@ iMorph Launcher brings installation, updates, compatibility checks and game prof
 
 **Current status: public beta.** Development is focused on stability and release readiness rather than new cosmetic features.
 
+## Screenshots
+
+<div align="center">
+  <img src="docs/retail-main.png" alt="Retail / Midnight — ready to launch" width="860">
+  <p><em>Retail / Midnight — compatibility and launch status</em></p>
+  <img src="docs/retail-settings.png" alt="Launcher settings" width="860">
+  <p><em>Settings — appearance, maintenance and launcher updates</em></p>
+</div>
+
+<details>
+<summary>More game profiles — Forever and Mists of Pandaria</summary>
+
+| Forever | Mists of Pandaria Classic |
+| :---: | :---: |
+| <img src="docs/forever-check.png" alt="Forever — compatibility check" width="420"> | <img src="docs/mop-profile.png" alt="Mists of Pandaria — game not found" width="420"> |
+
+</details>
+
+*Screenshots from Beta 0.16.2 (Russian interface), illustrating the current design. The displayed version and status are examples.*
+
 ## Features
 
 | Feature | Description |
