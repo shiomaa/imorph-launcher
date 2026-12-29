@@ -1,4 +1,4 @@
-// Windows x64 setup for the iMorph Launcher Beta 0.16.1.
+// Windows x64 setup for the iMorph Launcher Beta 0.16.2.
 package main
 
 import (
@@ -50,7 +50,7 @@ func installFiles(dir string) error {
 	if e != nil {
 		return e
 	}
-	for _, dir := range []string{dir, base, filepath.Join(base, "iMorph"), filepath.Join(base, "Icons"), filepath.Join(base, "Artwork"), filepath.Join(base, "Backup")} {
+	for _, dir := range []string{dir, base, filepath.Join(base, "iMorph"), filepath.Join(base, "Artwork"), filepath.Join(base, "Backup")} {
 		if e = os.MkdirAll(dir, 0755); e != nil {
 			return fmt.Errorf("Не удалось создать %s: %w", dir, e)
 		}
@@ -102,7 +102,7 @@ func installFiles(dir string) error {
 		return e
 	}
 	if fmt.Sprintf("%x", sha256.Sum256(installed)) != expected {
-		return fmt.Errorf("Проверка установленного Beta 0.16.1 не пройдена")
+		return fmt.Errorf("Проверка установленного Beta 0.16.2 не пройдена")
 	}
 	return nil
 }
@@ -110,7 +110,7 @@ func makeLinks(dir string, desktop, menu bool) error {
 	if !desktop && !menu {
 		return nil
 	}
-	script := `$ErrorActionPreference='Stop'; $w=New-Object -ComObject WScript.Shell; $t=$env:IMORPH_SETUP_TARGET; $i='C:\GamingTools\Icons\iMorph.ico'; function Link($folder) { if ([string]::IsNullOrWhiteSpace($folder)) { throw 'Shortcut folder not found' }; $p=Join-Path $folder 'iMorph Launcher.lnk'; $s=$w.CreateShortcut($p); $s.TargetPath=$t; $s.WorkingDirectory=Split-Path -LiteralPath $t; $s.Description='iMorph Launcher'; if (Test-Path -LiteralPath $i -PathType Leaf) { $s.IconLocation=$i+',0' } else { $s.IconLocation=$t+',0' }; $s.Save() }; `
+	script := `$ErrorActionPreference='Stop'; $w=New-Object -ComObject WScript.Shell; $t=$env:IMORPH_SETUP_TARGET; function Link($folder) { if ([string]::IsNullOrWhiteSpace($folder)) { throw 'Shortcut folder not found' }; $p=Join-Path $folder 'iMorph Launcher.lnk'; $s=$w.CreateShortcut($p); $s.TargetPath=$t; $s.WorkingDirectory=Split-Path -LiteralPath $t; $s.Description='iMorph Launcher'; $s.IconLocation=$t+',0'; $s.Save() }; `
 	if desktop {
 		script += `Link ([Environment]::GetFolderPath('DesktopDirectory')); `
 	}
@@ -243,7 +243,7 @@ func render() {
 	switch page {
 	case 0:
 		set(header, "Установка iMorph Launcher")
-		set(body, "Добро пожаловать в мастер установки Beta 0.16.1.\r\n\r\nМастер установит лаунчер в выбранную папку.\r\nСуществующие настройки и файлы iMorph останутся в C:\\GamingTools.\r\n\r\nПеред продолжением закройте старый лаунчер.")
+		set(body, "Добро пожаловать в мастер установки Beta 0.16.2.\r\n\r\nМастер установит лаунчер в выбранную папку.\r\nСуществующие настройки и файлы iMorph останутся в C:\\GamingTools.\r\n\r\nПеред продолжением закройте старый лаунчер.")
 		set(next, "Далее >")
 		set(foot, "Шаг 1 из 3  ·  Windows x64")
 	case 1:
@@ -253,7 +253,7 @@ func render() {
 		set(foot, "Шаг 2 из 3  ·  Выберите папку и ярлыки")
 	case 2:
 		set(header, "Установка завершена")
-		set(body, "iMorph Launcher Beta 0.16.1 установлен.\r\n\r\nПапка программы: "+selectedDir+"\r\nДанные и настройки: C:\\GamingTools\r\n\r\nЗапустите лаунчер с нового ярлыка или из папки установки.")
+		set(body, "iMorph Launcher Beta 0.16.2 установлен.\r\n\r\nПапка программы: "+selectedDir+"\r\nДанные и настройки: C:\\GamingTools\r\n\r\nЗапустите лаунчер с нового ярлыка или из папки установки.")
 		set(next, "Готово")
 		set(foot, "Шаг 3 из 3  ·  Готово")
 		enable(cancel, false)
@@ -353,7 +353,7 @@ type msg struct {
 }
 
 func selfUpdateMode(args []string) error {
-	if len(args) != 3 || args[2] != "0.16.1" {
+	if len(args) != 3 || args[2] != "0.16.2" {
 		return fmt.Errorf("Неверная версия или параметры самообновления")
 	}
 	dir, e := validateDir(args[0])
@@ -405,15 +405,10 @@ func main() {
 	}
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
-	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
-	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x50)
-	runtime.KeepAlive(iconPath)
-	if icon == 0 {
-		icon, _, _ = user.NewProc("LoadIconW").Call(0, 32512)
-	}
+	icon, smallIcon := embeddedAppIcons(instance)
 	cls, _ := syscall.UTF16PtrFromString("iMorphSetup07")
 	title, _ := syscall.UTF16PtrFromString("iMorph Launcher — Мастер установки")
-	c := wc{Instance: instance, Cursor: cursor, Background: 16, Proc: syscall.NewCallback(wnd), Class: uintptr(unsafe.Pointer(cls)), Icon: icon, IconSmall: icon}
+	c := wc{Instance: instance, Cursor: cursor, Background: 16, Proc: syscall.NewCallback(wnd), Class: uintptr(unsafe.Pointer(cls)), Icon: icon, IconSmall: smallIcon}
 	c.Size = uint32(unsafe.Sizeof(c))
 	v, _, _ := user.NewProc("RegisterClassExW").Call(uintptr(unsafe.Pointer(&c)))
 	if v == 0 {
@@ -465,4 +460,20 @@ func main() {
 		user.NewProc("TranslateMessage").Call(uintptr(unsafe.Pointer(&m)))
 		user.NewProc("DispatchMessageW").Call(uintptr(unsafe.Pointer(&m)))
 	}
+}
+
+ // Load the embedded group icon at native large/small system sizes.
+ // LR_SHARED is valid for module resources; no external file is required.
+func embeddedAppIcons(instance uintptr)(uintptr,uintptr){
+	load:=user.NewProc("LoadImageW")
+	metrics:=user.NewProc("GetSystemMetrics")
+	get:=func(x,y uintptr)uintptr{
+		w,_,_:=metrics.Call(x);h,_,_:=metrics.Call(y)
+		icon,_,_:=load.Call(instance,101,1,w,h,0x8000)
+		return icon
+	}
+	large,small:=get(11,12),get(49,50)
+	if large==0{large,_,_=user.NewProc("LoadIconW").Call(0,32512)}
+	if small==0{small=large}
+	return large,small
 }

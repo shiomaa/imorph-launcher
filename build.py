@@ -6,6 +6,8 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import shutil
+from tools.icon_resources import make_resources, verify_resources
 import subprocess
 import tempfile
 
@@ -26,25 +28,38 @@ def main():
     run(['go', 'test', 'layout.go', 'layout_test.go', '-run', '^$', '-bench', 'BenchmarkShellLayout', '-benchmem', '-benchtime=100ms'])
     if args.test_only:
         return
-    env = dict(os.environ, GOOS='windows', GOARCH='amd64', CGO_ENABLED='0')
+    env = dict(os.environ, GOOS='windows', GOARCH='amd64', CGO_ENABLED='0', GO111MODULE='off')
     dest = ROOT / 'dist'
     dest.mkdir(exist_ok=True)
     source = (ROOT / 'selfupdate.go').read_text(encoding='utf-8')
     version = re.search(r'\blauncherVersion\s*=\s*"([0-9.]+)"', source).group(1)
     with tempfile.TemporaryDirectory(prefix='imorph-build-') as name:
         temp = Path(name)
+        resource, expected_icons = make_resources(ROOT, temp)
+        # Named-file Go builds omit .syso resources. Stage the exact source
+        # list and build the package so the linker includes the resource.
+        launcher_src = temp / 'launcher'
+        launcher_src.mkdir()
+        for filename in CORE + WINDOWS:
+            shutil.copyfile(ROOT / filename, launcher_src / filename)
+        shutil.copyfile(resource, launcher_src / 'icon.syso')
         exe = temp / 'iMorphLauncher.exe'
-        run(['go', 'build', *FLAGS, '-o', str(exe), *CORE, *WINDOWS], env=env)
+        run(['go', 'build', *FLAGS, '-o', str(exe), '.'], cwd=launcher_src, env=env)
+        verify_resources(exe, expected_icons)
         payload = exe.read_bytes()
         digest = hashlib.sha256(payload).hexdigest()
         setup = (ROOT / 'setup/main.go').read_text(encoding='utf-8')
         setup, count = re.subn(r'const expected = "[0-9a-f]{64}"', f'const expected = "{digest}"', setup)
         if count != 1:
             raise RuntimeError('Expected exactly one installer payload hash')
-        (temp / 'main.go').write_text(setup, encoding='utf-8')
-        (temp / 'launcher.exe.gz').write_bytes(gzip.compress(payload, mtime=0))
+        setup_src = temp / 'setup'
+        setup_src.mkdir()
+        (setup_src / 'main.go').write_text(setup, encoding='utf-8')
+        (setup_src / 'launcher.exe.gz').write_bytes(gzip.compress(payload, mtime=0))
+        shutil.copyfile(resource, setup_src / 'icon.syso')
         installer = dest / f'iMorphLauncher_Setup_{version}.exe'
-        run(['go', 'build', *FLAGS, '-o', str(installer), 'main.go'], cwd=temp, env=env)
+        run(['go', 'build', *FLAGS, '-o', str(installer), '.'], cwd=setup_src, env=env)
+        verify_resources(installer, expected_icons)
         (dest / exe.name).write_bytes(payload)
         (dest / 'SHA256SUMS.txt').write_text(''.join(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n' for p in (dest / exe.name, installer)), encoding='utf-8')
     print(f'Build complete: {dest}')

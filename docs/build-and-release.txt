@@ -22,3 +22,5 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -H=wi
 Test:
 go test -v site.go site_test.go view.go view_test.go updateguard.go updateguard_test.go manifest.go manifest_test.go addons.go addons_test.go mega.go site_links.go mega_test.go layout.go layout_test.go raster.go raster_test.go settings_helpers.go settings_helpers_test.go profiles.go profiles_test.go selfupdate.go selfupdate_test.go
 Setup: gzip launcher.exe to setup/launcher.exe.gz; update expected SHA-256 in setup/main.go; from setup run GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -H=windowsgui' -o iMorphLauncher_Setup_0.12.exe main.go
+
+Application icon: build.py stages the selected Go sources and links icon.syso into both Windows executables. The build-time generator uses Python standard library and Go standard library, and verifies the linked resource data. Fresh installation no longer requires C:\GamingTools\Icons\iMorph.ico. Existing old shortcuts may need to be recreated if they explicitly reference that deleted file.

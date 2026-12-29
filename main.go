@@ -1916,14 +1916,13 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.16.1")
-	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
-	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.16.2")
+	icon, smallIcon := embeddedAppIcons(instance)
 	backgroundBrush = brush(rgb(24, 24, 36))
 	cardBrush = brush(rgb(34, 34, 48))
 	navBrush = brush(rgb(29, 29, 42))
 	linkEditBrush = brush(rgb(43, 42, 63))
-	c := wc{Instance: instance, Cursor: cursor, Background: backgroundBrush, Proc: syscall.NewCallback(wnd), Class: uintptr(unsafe.Pointer(class)), Icon: icon, IconSmall: icon}
+	c := wc{Instance: instance, Cursor: cursor, Background: backgroundBrush, Proc: syscall.NewCallback(wnd), Class: uintptr(unsafe.Pointer(class)), Icon: icon, IconSmall: smallIcon}
 	c.Size = uint32(unsafe.Sizeof(c))
 	a, _, _ := user.NewProc("RegisterClassExW").Call(uintptr(unsafe.Pointer(&c)))
 	if a == 0 {
@@ -1933,7 +1932,6 @@ func main() {
 	hwnd, _, _ = create.Call(0x02000000, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)), windowStyle, 0x80000000, 0x80000000, uintptr(ow), uintptr(oh), 0, 0, instance, 0)
 	runtime.KeepAlive(class)
 	runtime.KeepAlive(title)
-	runtime.KeepAlive(iconPath)
 	if hwnd == 0 {
 		return
 	}
@@ -2110,4 +2108,20 @@ func syncActiveAddonAt(dir string,files map[string]string)([]string,error){
 		if !ok||len(paths)>0{return nil,errors.New("Для смены варианта аддона необходимо закрыть все клиенты WoW. Прежняя папка будет сохранена.")}
 	}
 	return syncAddons(dir,gamePath,files)
+}
+
+ // Load the embedded group icon at native large/small system sizes.
+ // LR_SHARED is valid for module resources; no external file is required.
+func embeddedAppIcons(instance uintptr)(uintptr,uintptr){
+	load:=user.NewProc("LoadImageW")
+	metrics:=user.NewProc("GetSystemMetrics")
+	get:=func(x,y uintptr)uintptr{
+		w,_,_:=metrics.Call(x);h,_,_:=metrics.Call(y)
+		icon,_,_:=load.Call(instance,101,1,w,h,0x8000)
+		return icon
+	}
+	large,small:=get(11,12),get(49,50)
+	if large==0{large,_,_=user.NewProc("LoadIconW").Call(0,32512)}
+	if small==0{small=large}
+	return large,small
 }
