@@ -90,3 +90,22 @@ func TestExplicitOutdated(t *testing.T) {
 		t.Fatal("manual fallback rejected")
 	}
 }
+
+func TestDiscardManagedTree(t *testing.T){
+	for _,mode:=range []string{"exact","extra","changed","empty dir","missing","invalid manifest"}{
+		t.Run(mode,func(t *testing.T){
+			root,m:=fixture(t)
+			switch mode{
+			case "extra":if e:=os.WriteFile(filepath.Join(root,"custom.lua"),[]byte("keep"),0600);e!=nil{t.Fatal(e)}
+			case "changed":if e:=os.WriteFile(filepath.Join(root,"iMorph.dll"),[]byte("keep"),0600);e!=nil{t.Fatal(e)}
+			case "empty dir":if e:=os.Mkdir(filepath.Join(root,"extra"),0755);e!=nil{t.Fatal(e)}
+			case "missing":if e:=os.Remove(filepath.Join(root,"iMorph.dll"));e!=nil{t.Fatal(e)}
+			case "invalid manifest":m["../outside"]="invalid"
+			}
+			if got:=discardManagedTree(root,m);got!=(mode=="exact"){t.Fatal(mode,got)}
+			if mode=="exact"{if _,e:=os.Lstat(root);!os.IsNotExist(e){t.Fatal("not removed",e)}}else{
+				if _,e:=os.ReadFile(filepath.Join(root,"RuniMorph.exe"));e!=nil{t.Fatal("known file removed from unknown tree",e)}
+			}
+		})
+	}
+}

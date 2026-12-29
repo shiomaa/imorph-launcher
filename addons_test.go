@@ -274,3 +274,21 @@ func TestSwitchAddonBackupFailureDoesNotRemoveOld(t *testing.T){
 	b,e:=os.ReadFile(filepath.Join(old,"iMorph.toc"));if e!=nil||string(b)!="old"{t.Fatal("old addon lost",e)}
 	if _,e:=os.Stat(filepath.Join(root,"iMorphNet"));!os.IsNotExist(e){t.Fatal("new addon installed on failure",e)}
 }
+
+func TestSuccessfulAddonUpdateDiscardsOnlyVerifiedOldCopy(t *testing.T){
+	src,wow,m:=addonFixture(t,"iMorph")
+	if _,e:=syncAddons(src,wow,m);e!=nil{t.Fatal(e)}
+	old:=map[string]string{};for k,v:=range m{old[k]=v}
+	b:=[]byte("-- new release")
+	if e:=os.WriteFile(filepath.Join(src,"iMorph","Main.lua"),b,0600);e!=nil{t.Fatal(e)}
+	m["iMorph/Main.lua"]=fmt.Sprintf("%x",sha256.Sum256(b))
+	if _,e:=syncAddons(src,wow,m,old);e!=nil{t.Fatal(e)}
+	if _,e:=os.Stat(filepath.Join(filepath.Dir(wow),"Interface","iMorphLauncherBackups"));!os.IsNotExist(e){t.Fatal("empty backup root retained",e)}
+}
+func TestKnownOppositeAddonDiscardedAfterSwitch(t *testing.T){
+	src,wow,m:=addonFixture(t,"iMorph")
+	if _,e:=syncAddons(src,wow,m);e!=nil{t.Fatal(e)}
+	next,_,n:=addonFixture(t,"iMorphNet")
+	if _,e:=syncAddons(next,wow,n,m);e!=nil{t.Fatal(e)}
+	if _,e:=os.Stat(filepath.Join(filepath.Dir(wow),"Interface","iMorphLauncherBackups"));!os.IsNotExist(e){t.Fatal("backup retained",e)}
+}

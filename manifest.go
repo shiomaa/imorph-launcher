@@ -124,3 +124,44 @@ func copyManifest(src, dst string, m map[string]string) error {
 	}
 	return checkManifest(dst, m)
 }
+
+// Only remove a newly parked tree whose entire contents exactly match a
+// registered package. Extra files/directories, changed hashes and links
+// preserve the complete tree. Never recursively delete an unknown tree.
+func exactManagedTree(root string,files map[string]string)bool{
+	if len(files)==0{return false}
+	dirs:=map[string]bool{".":true}
+	for n,sum:=range files{
+		b,e:=hex.DecodeString(sum);if !safeRel(n)||e!=nil||len(b)!=sha256.Size{return false}
+		for d:=filepath.Dir(filepath.FromSlash(n));d!=".";d=filepath.Dir(d){dirs[filepath.ToSlash(d)]=true}
+	}
+	st,e:=os.Lstat(root);if e!=nil||!st.IsDir()||st.Mode()&os.ModeSymlink!=0{return false}
+	count:=0
+	e=filepath.WalkDir(root,func(path string,d os.DirEntry,e error)error{
+		if e!=nil{return e}
+		rel,e:=filepath.Rel(root,path);if e!=nil{return e};rel=filepath.ToSlash(rel)
+		info,e:=d.Info();if e!=nil{return e}
+		if info.Mode()&os.ModeSymlink!=0{return fmt.Errorf("link")}
+		if info.IsDir(){if !dirs[rel]{return fmt.Errorf("extra directory")};return nil}
+		sum,ok:=files[rel];if !ok||!info.Mode().IsRegular(){return fmt.Errorf("extra file")}
+		r,e:=os.Open(path);if e!=nil{return e}
+		h:=sha256.New();_,e=io.Copy(h,r);ce:=r.Close();if e==nil{e=ce}
+		if e!=nil||!strings.EqualFold(hex.EncodeToString(h.Sum(nil)),sum){return fmt.Errorf("changed file")}
+		count++;return nil
+	})
+	return e==nil&&count==len(files)
+}
+func discardManagedTree(root string,files map[string]string)bool{
+	root=filepath.Clean(root)
+	if !exactManagedTree(root,files){return false}
+	dirs:=map[string]bool{}
+	for _,n:=range sortedNames(files){
+		p:=filepath.Join(root,filepath.FromSlash(n))
+		if e:=os.Remove(p);e!=nil{return false}
+		for d:=filepath.Dir(p);d!=root;d=filepath.Dir(d){dirs[d]=true}
+	}
+	order:=make([]string,0,len(dirs));for d:=range dirs{order=append(order,d)}
+	sort.Slice(order,func(i,j int)bool{return len(order[i])>len(order[j])})
+	for _,d:=range order{if e:=os.Remove(d);e!=nil{return false}}
+	return os.Remove(root)==nil
+}

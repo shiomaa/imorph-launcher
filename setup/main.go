@@ -1,4 +1,4 @@
-// Windows x64 setup for the iMorph Launcher Beta 0.16.3.
+// Windows x64 setup for the iMorph Launcher Beta 0.16.4.
 package main
 
 import (
@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 	"unsafe"
 )
 
@@ -60,12 +59,17 @@ func installFiles(dir string) error {
 		if bytes.Equal(old, b) {
 			return nil
 		}
-		backup, e := os.CreateTemp(filepath.Join(base, "Backup"), "iMorphLauncher-"+time.Now().Format("20060102-150405")+"-*.exe")
+		backupRoot:=filepath.Join(base,"Backup")
+		if st,e:=os.Lstat(backupRoot);e!=nil||!st.IsDir()||st.Mode()&os.ModeSymlink!=0{return fmt.Errorf("Недопустимая папка резервных копий")}
+		previous:=filepath.Join(backupRoot,"iMorphLauncher.previous.exe")
+		if st,e:=os.Lstat(previous);e==nil&&!st.Mode().IsRegular(){return fmt.Errorf("Недопустимый путь предыдущей версии")}else if e!=nil&&!os.IsNotExist(e){return e}
+		backup, e := os.CreateTemp(backupRoot, ".launcher-previous-*.tmp")
 		if e != nil {
 			return e
 		}
 		name := backup.Name()
 		_, e = backup.Write(old)
+		if e==nil{e=backup.Sync()}
 		ce := backup.Close()
 		if e == nil {
 			e = ce
@@ -74,6 +78,9 @@ func installFiles(dir string) error {
 			_ = os.Remove(name)
 			return e
 		}
+		defer os.Remove(name)
+		if copy,e:=os.ReadFile(name);e!=nil||!bytes.Equal(copy,old){return fmt.Errorf("Не удалось проверить предыдущую копию")}
+		if e=os.Rename(name,previous);e!=nil{return e}
 	} else if !os.IsNotExist(e) {
 		return e
 	}
@@ -102,7 +109,7 @@ func installFiles(dir string) error {
 		return e
 	}
 	if fmt.Sprintf("%x", sha256.Sum256(installed)) != expected {
-		return fmt.Errorf("Проверка установленного Beta 0.16.3 не пройдена")
+		return fmt.Errorf("Проверка установленного Beta 0.16.4 не пройдена")
 	}
 	return nil
 }
@@ -243,17 +250,17 @@ func render() {
 	switch page {
 	case 0:
 		set(header, "Установка iMorph Launcher")
-		set(body, "Добро пожаловать в мастер установки Beta 0.16.3.\r\n\r\nМастер установит лаунчер в выбранную папку.\r\nСуществующие настройки и файлы iMorph останутся в C:\\GamingTools.\r\n\r\nПеред продолжением закройте старый лаунчер.")
+		set(body, "Добро пожаловать в мастер установки Beta 0.16.4.\r\n\r\nМастер установит лаунчер в выбранную папку.\r\nСуществующие настройки и файлы iMorph останутся в C:\\GamingTools.\r\n\r\nПеред продолжением закройте старый лаунчер.")
 		set(next, "Далее >")
 		set(foot, "Шаг 1 из 3  ·  Windows x64")
 	case 1:
 		set(header, "Параметры установки")
-		set(body, "Выберите папку для программы и нужные ярлыки.\r\nДанные iMorph и настройки останутся в C:\\GamingTools.\r\nПри замене EXE предыдущая копия сохраняется в Backup.")
+		set(body, "Выберите папку для программы и нужные ярлыки.\r\nДанные iMorph и настройки останутся в C:\\GamingTools.\r\nПри замене EXE сохраняется одна предыдущая копия в Backup.")
 		set(next, "Установить")
 		set(foot, "Шаг 2 из 3  ·  Выберите папку и ярлыки")
 	case 2:
 		set(header, "Установка завершена")
-		set(body, "iMorph Launcher Beta 0.16.3 установлен.\r\n\r\nПапка программы: "+selectedDir+"\r\nДанные и настройки: C:\\GamingTools\r\n\r\nЗапустите лаунчер с нового ярлыка или из папки установки.")
+		set(body, "iMorph Launcher Beta 0.16.4 установлен.\r\n\r\nПапка программы: "+selectedDir+"\r\nДанные и настройки: C:\\GamingTools\r\n\r\nЗапустите лаунчер с нового ярлыка или из папки установки.")
 		set(next, "Готово")
 		set(foot, "Шаг 3 из 3  ·  Готово")
 		enable(cancel, false)
@@ -353,7 +360,7 @@ type msg struct {
 }
 
 func selfUpdateMode(args []string) error {
-	if len(args) != 3 || args[2] != "0.16.3" {
+	if len(args) != 3 || args[2] != "0.16.4" {
 		return fmt.Errorf("Неверная версия или параметры самообновления")
 	}
 	dir, e := validateDir(args[0])

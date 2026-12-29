@@ -155,8 +155,8 @@ func addonMatches(root string, spec addonSpec) (bool, error) {
 }
 
 // Stage verified files on the game volume. Replace only recognized addon folders.
-// Existing folders are retained in a backup outside AddOns. WTF is untouched.
-func syncAddons(source, wow string, manifest map[string]string) ([]string, error) {
+// Existing folders are parked outside AddOns until verified success. Unknown or modified copies are retained. WTF is untouched.
+func syncAddons(source, wow string, manifest map[string]string, previous ...map[string]string) ([]string, error) {
 	specs, e := addonSpecs(manifest)
 	if e != nil || len(specs) == 0 {
 		return nil, e
@@ -177,6 +177,7 @@ func syncAddons(source, wow string, manifest map[string]string) ([]string, error
 		return nil, e
 	}
 	var installed []string
+	var completed []parkedAddon
 	parked:=map[string]string{}
 	restore:=func(cause error)error{
 		for dest,backup:=range parked{
@@ -191,16 +192,31 @@ func syncAddons(source, wow string, manifest map[string]string) ([]string, error
 		parked[dest]=backup
 	}
 	for _, spec := range missing {
-		e = installOneAddon(source, root, spec)
+		e = installOneAddon(source, root, spec, &completed)
 		if e != nil {
 			return installed, restore(e)
 		}
 		installed = append(installed, spec.name)
 	}
 	if len(parked)>0&&len(installed)==0{installed=append(installed,specs[0].name)}
+	for dest,backup:=range parked{completed=append(completed,parkedAddon{filepath.Base(dest),backup,true})}
+	// Only after the entire sync succeeded, discard exact known package copies.
+	for _,b:=range completed{
+		for _,m:=range append(previous,manifest){
+			known,err:=addonSpecs(m);if err!=nil{continue}
+			removed:=false
+			for _,k:=range known{
+				if strings.EqualFold(k.name,b.name)&&discardManagedTree(b.path,k.files){removed=true;break}
+			}
+			if removed{if b.nested{_ = os.Remove(filepath.Dir(b.path))};break}
+		}
+	}
+	backupRoot:=filepath.Join(filepath.Dir(root),"iMorphLauncherBackups")
+	if st,e:=os.Lstat(backupRoot);e==nil&&st.IsDir()&&st.Mode()&os.ModeSymlink==0{_ = os.Remove(backupRoot)}
 	return installed, nil
 }
-func installOneAddon(source, root string, spec addonSpec) error {
+type parkedAddon struct{name,path string;nested bool}
+func installOneAddon(source, root string, spec addonSpec, completed *[]parkedAddon) error {
 	stage, e := os.MkdirTemp(filepath.Dir(root), ".imorph-addon-stage-")
 	if e != nil {
 		return e
@@ -297,6 +313,7 @@ func installOneAddon(source, root string, spec addonSpec) error {
 		}
 		return rollback(e)
 	}
+	if backup!=""{*completed=append(*completed,parkedAddon{spec.name,backup,false})}
 	return nil
 }
 

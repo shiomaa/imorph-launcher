@@ -1204,7 +1204,7 @@ func useZip(path string) {
 		}
 		message("Файлы уже совпадают с архивом. Переустановка не нужна.", 0x40)
 	} else {
-		if message("Установить обновление iMorph?\r\n\r\nОбновим iMorph и его аддон, если он есть в архиве. Сохраним старые файлы и настройки. Другие аддоны не изменятся.\r\n\r\nИспользуй только архив из официального релиза.", 0x24) != 6 {
+		if message("Установить обновление iMorph?\r\n\r\nОбновим iMorph и его аддон, если он есть в архиве. Временно сохраним старые файлы; неизвестные и изменённые файлы не удаляются. Другие аддоны не изменятся.\r\n\r\nИспользуй только архив из официального релиза.", 0x24) != 6 {
 			return
 		}
 		b, e := update(p)
@@ -1212,14 +1212,22 @@ func useZip(path string) {
 			message(updateFailure(e.Error(), b), 0x10)
 			return
 		}
-		installAddonAfterUpdate()
+		installAddonAfterUpdate(b)
 		return
 	}
 	refresh()
 }
-func installAddonAfterUpdate() {
+func installAddonAfterUpdate(backup string) {
 	s := load()
-	names, e := syncActiveAddon(s.Files)
+	var old State
+	if backup!=""{old=loadAt(backup+".json")}
+	names, e := syncActiveAddonAt(install,s.Files,old.Files)
+	// Keep recovery data on preparation failure, even if external files installed.
+	// Only remove this operation's verified old package, never older backups.
+	if e==nil&&backup!=""&&checkManifest(backup,old.Files)==nil&&discardManagedTree(backup,old.Files){
+		_ = os.Remove(backup+".json")
+		_ = writeAudit("Временная копия удалена после проверки",s,"")
+	}
 	if len(names) > 0 {
 		_ = writeAudit("Обновление аддонов: "+strings.Join(names, ", "), s, "")
 	}
@@ -1917,7 +1925,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.16.3")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.16.4")
 	icon, smallIcon := embeddedAppIcons(instance)
 	backgroundBrush = brush(rgb(24, 24, 36))
 	cardBrush = brush(rgb(34, 34, 48))
@@ -2099,7 +2107,7 @@ func tickProgressAnimation(){
 
 
 func syncActiveAddon(files map[string]string)([]string,error){return syncActiveAddonAt(install,files)}
-func syncActiveAddonAt(dir string,files map[string]string)([]string,error){
+func syncActiveAddonAt(dir string,files map[string]string,previous ...map[string]string)([]string,error){
 	specs,e:=addonSpecs(files)
 	if e!=nil||len(specs)==0{return nil,e}
 	root,e:=retailAddonRoot(gamePath);if e!=nil{return nil,e}
@@ -2108,7 +2116,13 @@ func syncActiveAddonAt(dir string,files map[string]string)([]string,error){
 		paths,ok:=runningGamePaths()
 		if !ok||len(paths)>0{return nil,errors.New("Для смены варианта аддона необходимо закрыть все клиенты WoW. Прежняя папка будет сохранена.")}
 	}
-	return syncAddons(dir,gamePath,files)
+	// The same game may already have the addon from another installed edition.
+	for _,ed:=range []string{"Base","Net","Menu"}{
+		d,p,_:=profilePaths(base,activeProfile,ed)
+		known:=loadAt(p)
+		if checkManifest(d,known.Files)==nil{previous=append(previous,known.Files)}
+	}
+	return syncAddons(dir,gamePath,files,previous...)
 }
 
  // Load the embedded group icon at native large/small system sizes.

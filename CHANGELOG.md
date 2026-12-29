@@ -1,3 +1,8 @@
+## 0.16.4 — Bounded recovery copies
+
+- After successful archive installation and addon preparation, discard only the current operation's old external package when every file exactly matches its previous registration. Do the same for replaced/inactive addon folders when an independently registered same-profile package matches their entire contents. Empty backup directories are removed; unknown, altered, extra or unregistered data and prior accumulated backups are retained. Existing immediate rollback behavior is unchanged.
+- New launcher updates retain one fixed previous executable instead of creating timestamped copies. Historical copies and legacy migration backups are not automatically deleted. Crash recovery and historical backup cleanup remain separate work.
+
 ## 0.16.3 — Consistent profile storage
 
 - Fresh Retail Base installs use Profiles/retail/base, like every other variant. The installer no longer creates the legacy empty iMorph directory. A single empty legacy directory may be removed safely.
