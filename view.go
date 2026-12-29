@@ -86,3 +86,25 @@ func reusedEditionView(v View, installed, selected string) View {
 	}
 	return v
 }
+
+type launchPresence struct{
+	Title, Body, Button, Morph string
+	Enabled, Warning, MorphWarning bool
+}
+func launchPresenceView(game gameRunView,morph,body,button,local string)launchPresence{
+	v:=launchPresence{Title:game.Title,Body:body,Button:button,Morph:local,Enabled:game.Ready,Warning:!game.Ready}
+	if !game.Ready{return v}
+	switch morph{
+	case "loaded":
+		v.Title="iMorph уже запущен"
+		v.Body="Модуль iMorph уже загружен в выбранный клиент WoW."
+		v.Button="iMorph запущен"
+		v.Morph="Загружен"
+		v.Enabled=false
+	case "unknown":
+		v.Body="Совместимость проверена. Состояние запуска не определено."
+		v.Morph="Запуск не проверен"
+		v.MorphWarning=true
+	}
+	return v
+}

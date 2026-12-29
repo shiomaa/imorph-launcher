@@ -25,6 +25,7 @@ func buttonIcon(h uintptr) string {
 		}
 		switch currentAction {
 		case "launch":
+			if lastPolledMorph=="loaded"{return "check"}
 			return "play"
 		case "download", "site":
 			return "download"

@@ -862,6 +862,7 @@ func finishRefresh(){
 	local:=localMorphState(g,s.Game,s.Morph,validFiles,canLaunch)
 	if reuseEdition!=""{local=reuseEdition+" · "+strings.ToLower(local)}
 	textSet(morphStatusLabel,local)
+	if v.Action=="launch"{readyBody,readyButton,readyMorphLabel=v.Body,v.Button,local}
 	morphValueColor=rgb(245,194,104)
 	if canLaunch {morphValueColor=rgb(99,220,163)} else if local=="Не установлен" {morphValueColor=rgb(125,181,250)} else if local=="Файлы не проверены" {morphValueColor=rgb(248,112,127)}
 	siteLabel,siteTone:=updateSummary(v.Action,g,s.Morph,e==nil,hasGame(r,g))
@@ -1403,6 +1404,11 @@ func launchChecked() {
 		message(err.Error(), 0x30)
 		return
 	}
+	if selectedMorphState()=="loaded"{
+		refreshGameIndicator()
+		message("iMorph уже загружен в выбранный клиент WoW.",0x40)
+		return
+	}
 	c := exec.Command(filepath.Join(dir, "RuniMorph.exe"))
 	c.Dir = dir
 	if e = c.Start(); e != nil {
@@ -1834,7 +1840,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.15.1")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.15.2")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))

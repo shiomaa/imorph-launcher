@@ -147,7 +147,7 @@ func updateProfileUI() {
 		}
 	}
 	if hwnd != 0 {
-		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.15.1")
+		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.15.2")
 		user.NewProc("InvalidateRect").Call(hwnd,0,1)
 	}
 }
@@ -244,7 +244,14 @@ type gameProcessEntry struct {
 	Flags uint32
 	Exe [260]uint16
 }
-func runningGamePaths() ([]string, bool) {
+type runningGame struct {Path string; PID uint32}
+func runningGamePaths() ([]string,bool){
+	games,ok:=runningGames()
+	paths:=make([]string,0,len(games))
+	for _,game:=range games{paths=append(paths,game.Path)}
+	return paths,ok
+}
+func runningGames() ([]runningGame, bool) {
 	snapshot,_,_ := kernel.NewProc("CreateToolhelp32Snapshot").Call(2,0)
 	if snapshot == 0 || snapshot == ^uintptr(0) { return nil,false }
 	closeHandle := kernel.NewProc("CloseHandle")
@@ -254,7 +261,7 @@ func runningGamePaths() ([]string, bool) {
 	next := kernel.NewProc("Process32NextW")
 	ok,_,_ := first.Call(snapshot,uintptr(unsafe.Pointer(&entry)))
 	if ok == 0 { return nil,false }
-	var paths []string
+	var games []runningGame
 	for {
 		name := syscall.UTF16ToString(entry.Exe[:])
 		if strings.EqualFold(name,"Wow.exe") || strings.EqualFold(name,"WowClassic.exe") {
@@ -265,40 +272,78 @@ func runningGamePaths() ([]string, bool) {
 			success,_,_ := kernel.NewProc("QueryFullProcessImageNameW").Call(h,0,uintptr(unsafe.Pointer(&buf[0])),uintptr(unsafe.Pointer(&n)))
 			closeHandle.Call(h)
 			if success == 0 || n == 0 || n > uint32(len(buf)) { return nil,false }
-			paths = append(paths,syscall.UTF16ToString(buf[:n]))
+			games = append(games,runningGame{syscall.UTF16ToString(buf[:n]),entry.PID})
 		}
 		ok,_,err := next.Call(snapshot,uintptr(unsafe.Pointer(&entry)))
 		if ok == 0 {
 			if err != syscall.Errno(18) { return nil,false }
-			return paths,true
+			return games,true
 		}
 	}
 }
+// Read only the normal OS loader's module list. Never inspect game memory.
+type gameModuleEntry struct {
+	Size, ModuleID, PID, GlobalUsage, ProcessUsage uint32
+	Base uintptr
+	BaseSize uint32
+	Handle uintptr
+	Name [256]uint16
+	Path [260]uint16
+}
+func loadedMorphState(pid uint32)string{
+	if pid==0{return "unknown"}
+	snapshot,_,_:=kernel.NewProc("CreateToolhelp32Snapshot").Call(0x18,uintptr(pid))
+	if snapshot==0||snapshot==^uintptr(0){return "unknown"}
+	defer kernel.NewProc("CloseHandle").Call(snapshot)
+	entry:=gameModuleEntry{Size:uint32(unsafe.Sizeof(gameModuleEntry{}))}
+	first:=kernel.NewProc("Module32FirstW")
+	next:=kernel.NewProc("Module32NextW")
+	ok,_,_:=first.Call(snapshot,uintptr(unsafe.Pointer(&entry)))
+	if ok==0{return "unknown"}
+	for{
+		if strings.EqualFold(syscall.UTF16ToString(entry.Name[:]),"iMorph.dll"){return "loaded"}
+		ok,_,err:=next.Call(snapshot,uintptr(unsafe.Pointer(&entry)))
+		if ok==0{if err==syscall.Errno(18){return "not-listed"};return "unknown"}
+	}
+}
+func selectedMorphState()string{
+	games,ok:=runningGames()
+	if !ok||len(games)!=1||!strings.EqualFold(filepath.Clean(games[0].Path),filepath.Clean(gamePath)){return "unknown"}
+	return loadedMorphState(games[0].PID)
+}
 var lastPolledGame gameRunView
+var lastPolledMorph string
+var readyBody,readyButton,readyMorphLabel string
 var lastPolledAction string
 func refreshGameIndicator(){pollGameIndicator(true)}
 func pollGameIndicator(force bool) {
 	if gameStatusLabel == 0 { return }
-	paths,ok := runningGamePaths()
-	state := classifyGamePaths(paths,gamePath,ok)
+	games,ok:=runningGames()
+	paths:=make([]string,0,len(games))
+	for _,game:=range games{paths=append(paths,game.Path)}
+	state:=classifyGamePaths(paths,gamePath,ok)
 	if st,e:=os.Stat(gamePath);os.IsNotExist(e)||(e==nil&&!st.Mode().IsRegular()){state=gameRunView{"Не установлена","Игра не найдена",false}}
-	if !force&&state==lastPolledGame&&lastPolledAction==currentAction{return}
-	lastPolledGame,lastPolledAction=state,currentAction
+	morph:=""
+	if state.Ready&&currentAction=="launch"&&!downloading&&!launcherBusy{morph=loadedMorphState(games[0].PID)}
+	if !force&&state==lastPolledGame&&lastPolledAction==currentAction&&lastPolledMorph==morph{return}
+	lastPolledGame,lastPolledAction,lastPolledMorph=state,currentAction,morph
 	gameValueColor = rgb(245,194,104)
 	if state.Ready { gameValueColor = rgb(99,220,163) }
 	textSet(gameStatusLabel,state.Label)
 	if currentAction == "launch" && !downloading && !launcherBusy {
-		enabled := uintptr(0)
-		if state.Ready { enabled=1 }
+		v:=launchPresenceView(state,morph,readyBody,readyButton,readyMorphLabel)
+		enabled:=uintptr(0);if v.Enabled{enabled=1}
+		statusColor=rgb(99,220,163);if v.Warning{statusColor=rgb(245,194,104)}
+		morphValueColor=rgb(99,220,163);if v.MorphWarning{morphValueColor=rgb(245,194,104)}
+		textSet(statusLabel,v.Title)
+		textSet(foundLabel,v.Body)
+		textSet(morphStatusLabel,v.Morph)
+		setButton(launchBtn,v.Button)
 		enable.Call(launchBtn,enabled)
-		if state.Ready {
-			statusColor = rgb(99,220,163)
-			textSet(statusLabel,"Готов к запуску")
-		} else {
-			statusColor = rgb(245,194,104)
-			textSet(statusLabel,state.Title)
-		}
 		invalidate(statusLabel)
+		invalidate(foundLabel)
+		invalidate(morphStatusLabel)
+		invalidate(launchBtn)
 	}
 }
 

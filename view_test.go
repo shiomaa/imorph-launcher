@@ -120,3 +120,16 @@ func TestReusedEditionView(t *testing.T){
 	v=reusedEditionView(View{Action:"details",Tone:"error"},"Menu","Base")
 	if v.Action!="details"||v.Tone!="error"{t.Fatal(v)}
 }
+
+func TestLaunchPresence(t *testing.T){
+	ready:=gameRunView{"Запущен","Готов к запуску",true}
+	closed:=gameRunView{"Не запущен","Ожидание запуска игры",false}
+	loaded:=launchPresenceView(ready,"loaded","Проверено","Запустить Menu","Menu · совместим")
+	if loaded.Enabled||loaded.Button!="iMorph запущен"||loaded.Morph!="Загружен"{t.Fatal(loaded)}
+	fresh:=launchPresenceView(ready,"not-listed","Проверено","Запустить Menu","Menu · совместим")
+	if !fresh.Enabled||fresh.Button!="Запустить Menu"||fresh.Morph!="Menu · совместим"{t.Fatal(fresh)}
+	unknown:=launchPresenceView(ready,"unknown","Проверено","Запустить Menu","Menu · совместим")
+	if !unknown.Enabled||!unknown.MorphWarning||unknown.Morph!="Запуск не проверен"{t.Fatal(unknown)}
+	stopped:=launchPresenceView(closed,"loaded","Проверено","Запустить Menu","Menu · совместим")
+	if stopped.Enabled||stopped.Title!=closed.Title||stopped.Morph!="Menu · совместим"{t.Fatal(stopped)}
+}

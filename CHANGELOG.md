@@ -1,3 +1,7 @@
+## 0.15.2 — Loaded status
+
+- Disable the launch button when the OS reports iMorph.dll loaded in the single selected WoW process. Refresh the indicator using the existing foreground status timer and check again before starting the runner. No new background service or memory scanning. Unknown inspection state is displayed separately; non-enumerable modules cannot be detected.
+
 ## 0.15.1 — Direct reuse of installed editions
 
 - Remove the intermediate reuse/downgrade dialog. When a selected Retail edition is unavailable locally and a compatible expanded edition is already verified, show its actual name on the home screen and launch it directly after independent checks. If its addon needs preparation, show that action instead. The selected edition remains the exact target of manual ZIP/MEGA installation.
