@@ -1377,25 +1377,24 @@ func toggleDetails() {
 	if technical==""{technical=body}
 	technical="iMorph Launcher "+launcherVersion+"\r\n"+technical+"\r\nФон: "+artworkStatus(activeProfile.ID)
 	detailed:=false
-	copyStatus:=""
+	defer func(){modalCopyPayload=""}()
 	for{
 		title,content:="Подробнее",body
 		choices:=[]modalChoice{{281,"Диагностика","","info"},{284,"imorph.dev ↗","","link"}}
 		modalDetailsModel=model
+		modalCopyPayload=""
 		if detailed{
 			modalDetailsModel=nil
 			title,content="Диагностика",technical
-			if copyStatus!=""{content=copyStatus+"\r\n\r\n"+content}
+			modalCopyPayload=technical
 			choices=[]modalChoice{{282,"Назад","","info"},{283,"Копировать","","file"}}
 		}
 		c,ok:=showStyledMessage(title+"\r\n\r\n"+content,0x4040,choices...)
 		modalDetailsModel=nil
 		if !ok{message(title+"\r\n\r\n"+content,0x40);return}
 		switch c{
-		case 281:detailed=true;copyStatus=""
-		case 282:detailed=false;copyStatus=""
-		case 283:
-			if copyDiagnostic(technical){copyStatus="Диагностика скопирована."}else{copyStatus="Буфер обмена недоступен. Повтори попытку."}
+		case 281:detailed=true
+		case 282:detailed=false
 		case 284:browse()
 		default:return
 		}
@@ -1917,7 +1916,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.16.0")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.16.1")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))

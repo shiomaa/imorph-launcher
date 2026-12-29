@@ -18,6 +18,7 @@ var modalClassReady bool
 var modalDiscordChoice bool
 var modalCompact,modalStructured bool
 var modalDetailsModel *detailsSummary
+var modalCopyPayload string
 type modalChoice struct { ID uintptr; Title, Description, Icon string }
 var modalChoices map[uintptr]modalChoice
 var modalOrder []uintptr
@@ -39,7 +40,18 @@ func modalProc(h, m, w, l uintptr) uintptr {
 		modalWindow = 0
 		return 0
 	case 0x111:
-		if choice,ok:=modalChoices[l];ok&&w>>16==0{modalResult=choice.ID;user.NewProc("DestroyWindow").Call(h);return 0}
+		if choice,ok:=modalChoices[l];ok&&w>>16==0{
+			// Copy is an in-place action, not navigation. Preserve the modal,
+			// its geometry, focus and scroll position.
+			if modalCompact&&choice.ID==283&&modalCopyPayload!=""{
+				if copyDiagnostic(modalCopyPayload){choice.Title="Скопировано"}else{choice.Title="Не скопировано"}
+				modalChoices[l]=choice
+				textSet(l,choice.Title)
+				user.NewProc("InvalidateRect").Call(l,0,0)
+				return 0
+			}
+			modalResult=choice.ID;user.NewProc("DestroyWindow").Call(h);return 0
+		}
 		if w>>16 == 0 && (l == modalYes || l == modalNo) && l != 0 {
 			if l == modalNo {
 				modalResult = 7
@@ -79,7 +91,10 @@ func modalProc(h, m, w, l uintptr) uintptr {
 		if d.Hwnd == modalNo||isChoice||len(modalChoices)>0 {
 			fill = rgb(43, 42, 63)
 		}
-		if modalCompact&&isChoice&&choice.ID==283{fill=rgb(100,62,174)}
+		if modalCompact&&isChoice&&choice.ID==283{
+			fill=rgb(100,62,174)
+			if choice.Title=="Скопировано"{fill=rgb(43,42,63)}
+		}
 		selectedChoice:=isChoice&&strings.HasPrefix(choice.Icon,"selected:")
 		if selectedChoice{fill=rgb(64,49,89)}
 		if d.State&1 != 0 {
@@ -105,7 +120,11 @@ func modalProc(h, m, w, l uintptr) uintptr {
 		user.NewProc("GetWindowTextW").Call(d.Hwnd, uintptr(unsafe.Pointer(&buf[0])), 128)
 		old, _, _ := gdi.NewProc("SelectObject").Call(d.DC, modalButtonFont)
 		gdi.NewProc("SetBkMode").Call(d.DC, 1)
-		gdi.NewProc("SetTextColor").Call(d.DC, rgb(242, 240, 249))
+		fg:=rgb(242,240,249)
+		if modalCompact&&isChoice&&choice.ID==283{
+			if choice.Title=="Скопировано"{fg=rgb(101,214,163)}else if choice.Title=="Не скопировано"{fg=rgb(235,193,123)}
+		}
+		gdi.NewProc("SetTextColor").Call(d.DC, fg)
 		r := d.Rect
 		user.NewProc("DrawTextW").Call(d.DC, uintptr(unsafe.Pointer(&buf[0])), ^uintptr(0), uintptr(unsafe.Pointer(&r)), 0x825)
 		gdi.NewProc("SelectObject").Call(d.DC, old)

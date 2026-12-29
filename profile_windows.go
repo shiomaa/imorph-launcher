@@ -148,7 +148,7 @@ func updateProfileUI() {
 		}
 	}
 	if hwnd != 0 {
-		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.16.0")
+		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.16.1")
 		user.NewProc("InvalidateRect").Call(hwnd,0,1)
 	}
 }

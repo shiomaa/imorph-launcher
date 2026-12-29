@@ -1,3 +1,7 @@
+## 0.16.1 — In-place diagnostics copy
+
+- Copy diagnostics without destroying or recreating the dialog. Only the copy button changes to a success or failure label; the window, focus, scroll position and text remain unchanged. Repeated copying is available. No extra popup, animation, timer or background work.
+
 ## 0.16.0 — Final compatibility details layout
 
 - Native compact status header, two grouped sections, explicit source link and check time. Distinguish readiness, preparation, missing files, unpublished releases, and network failures without equating a verified file count with runtime success.
