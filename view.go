@@ -81,10 +81,7 @@ func reusedEditionView(v View, installed, selected string) View {
 		v.Button="Запустить "+installed
 		v.Body=installed+" уже установлен. Повторная загрузка "+selected+" не требуется."
 	case "addon":
-		if v.Button=="Переключить аддон"{v.Body=installed+" уже установлен. Для смены аддона WoW должен быть закрыт."}else{
-			v.Button="Подготовить аддон "+installed
-			v.Body=installed+" уже установлен. Требуется подготовить его аддон."
-		}
+		v.Body=installed+" уже установлен. Все необходимые файлы скачаны."
 	}
 	return v
 }
@@ -111,7 +108,23 @@ func launchPresenceView(game gameRunView,morph,body,button,local string)launchPr
 	return v
 }
 
-func addonPreparationView(switchRequired bool)View{
-	if switchRequired{return View{"Требуется смена аддона","iMorph совместим. Для смены аддона WoW должен быть закрыт.","Переключить аддон","addon","update",false,false,false}}
-	return View{"Требуется подготовка аддона","iMorph совместим. Аддон требует установки или обновления.","Подготовить аддон","addon","update",false,false,false}
+func addonPreparationView()View{
+	return View{"Требуется подготовка iMorph","Все необходимые файлы уже скачаны.","Подготовить iMorph","addon","update",false,false,false}
+}
+func preparationPresenceView(verified bool, running int, body string)(View,bool){
+	v:=addonPreparationView()
+	if body!=""{v.Body=body}
+	if !verified{
+		v.Title="Не удалось проверить запуск игры"
+		v.Body="Подготовка доступна после подтверждения, что WoW закрыт."
+		v.Tone="wait"
+		return v,false
+	}
+	if running>0{
+		v.Title="Ожидание закрытия игры"
+		v.Body="Для подготовки iMorph необходимо закрыть все окна WoW."
+		v.Tone="wait"
+		return v,false
+	}
+	return v,true
 }

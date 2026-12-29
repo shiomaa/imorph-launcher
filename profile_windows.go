@@ -148,7 +148,7 @@ func updateProfileUI() {
 		}
 	}
 	if hwnd != 0 {
-		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.15.7")
+		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.15.8")
 		user.NewProc("InvalidateRect").Call(hwnd,0,1)
 	}
 }
@@ -314,7 +314,8 @@ func selectedMorphState()string{
 }
 var lastPolledGame gameRunView
 var lastPolledMorph string
-var readyBody,readyButton,readyMorphLabel string
+var readyBody,readyButton,readyMorphLabel,preparationBody string
+var lastPreparationBlocked bool
 var lastPolledAction string
 func refreshGameIndicator(){pollGameIndicator(true)}
 func pollGameIndicator(force bool) {
@@ -326,11 +327,20 @@ func pollGameIndicator(force bool) {
 	if st,e:=os.Stat(gamePath);os.IsNotExist(e)||(e==nil&&!st.Mode().IsRegular()){state=gameRunView{"Не установлена","Игра не найдена",false}}
 	morph:=""
 	if state.Ready&&currentAction=="launch"&&!downloading&&!launcherBusy{morph=loadedMorphState(games[0].PID)}
-	if !force&&state==lastPolledGame&&lastPolledAction==currentAction&&lastPolledMorph==morph{return}
+	blocked:=!ok||len(games)>0
+	if !force&&state==lastPolledGame&&lastPolledAction==currentAction&&lastPolledMorph==morph&&lastPreparationBlocked==blocked{return}
 	lastPolledGame,lastPolledAction,lastPolledMorph=state,currentAction,morph
+	lastPreparationBlocked=blocked
 	gameValueColor = rgb(245,194,104)
 	if state.Ready { gameValueColor = rgb(99,220,163) }
 	textSet(gameStatusLabel,state.Label)
+	if currentAction=="addon"&&!downloading&&!launcherBusy{
+		v,enabled:=preparationPresenceView(ok,len(games),preparationBody)
+		statusColor=rgb(125,181,250);if !enabled{statusColor=rgb(245,194,104)}
+		textSet(statusLabel,v.Title);textSet(foundLabel,v.Body);setButton(launchBtn,v.Button)
+		on:=uintptr(0);if enabled{on=1};enable.Call(launchBtn,on)
+		invalidate(statusLabel);invalidate(foundLabel);invalidate(launchBtn)
+	}
 	if currentAction == "launch" && !downloading && !launcherBusy {
 		v:=launchPresenceView(state,morph,readyBody,readyButton,readyMorphLabel)
 		enabled:=uintptr(0);if v.Enabled{enabled=1}

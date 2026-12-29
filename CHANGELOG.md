@@ -1,3 +1,9 @@
+## 0.15.8 — Simplified preparation state
+
+- Present a single iMorph preparation action instead of addon switching terminology. Keep detailed addon status in diagnostics, and distinguish preparation from release updates.
+- Disable preparation until all WoW windows are confirmed closed; reuse existing foreground polling to enable it automatically. Recheck before writing. The explicit preparation click needs no second confirmation; backups and integrity checks remain intact.
+- Preserve automatic addon installation after a successful archive installation and the ready expanded-edition preference. No new polling or background service.
+
 ## 0.15.7 — Avoid unnecessary addon switching
 
 - Keep a verified exact edition if its addon is ready. If its addon needs preparation, prefer an independently verified expanded edition whose addon already matches, without changing files. When the exact edition is unavailable, prefer ready expanded editions over candidates requiring addon work.

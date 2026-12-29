@@ -806,9 +806,9 @@ func finishRefresh(){
 		v = View{"Нужна проверка файлов", "Для проверки необходим исходный ZIP. Совпадающие файлы не будут заменены.", "Проверить файлы", "register", "update", false, false, true}
 	}
 	if v.Action == "launch" && addonErr != nil {
-		v = View{"Не удалось проверить аддон", "Не удалось проверить папку аддона. Подробности — внизу окна.", "Подробнее", "details", "error", false, false, false}
+		v = View{"Не удалось подготовить iMorph", "Не удалось проверить игровые файлы. Причина доступна в разделе «Подробнее».", "Подробнее", "details", "error", false, false, false}
 	} else if v.Action == "launch" && addonMissing {
-		v = addonPreparationView(addonText==addonSwitchStatus)
+		v = addonPreparationView()
 	}
 	downloadLink, downloadGame, downloadMorph = "", "", ""
 	if e==nil && g!="" && len(r)>0 {
@@ -870,7 +870,7 @@ func finishRefresh(){
 	if canLaunch {morphValueColor=rgb(99,220,163)} else if local=="Не установлен" {morphValueColor=rgb(125,181,250)} else if local=="Файлы не проверены" {morphValueColor=rgb(248,112,127)}
 	siteLabel,siteTone:=updateSummary(v.Action,g,s.Morph,e==nil,hasGame(r,g))
 	textSet(siteCaption,"Обновление iMorph")
-	if v.Action=="addon"{textSet(siteCaption,"Аддон iMorph");if addonText==addonSwitchStatus{siteLabel="Требуется смена"}}
+	if v.Action=="addon"{preparationBody=v.Body;siteLabel,siteTone="Не требуется","ready"}
 	siteValueColor=rgb(245,194,104)
 	if siteTone=="ready"{siteValueColor=rgb(99,220,163)}else if siteTone=="update"{siteValueColor=rgb(125,181,250)}
 	textSet(siteStatusLabel,siteLabel)
@@ -1213,14 +1213,14 @@ func installAddonAfterUpdate() {
 	}
 	refresh()
 	if e != nil {
-		message("Внешние файлы установлены. Аддон не удалось обновить полностью.\r\n\r\n"+e.Error(), 0x30)
+		message("iMorph скачан, но подготовка ещё не завершена.\r\n\r\n"+e.Error(), 0x30)
 		return
 	}
 	if len(names) > 0 {
-		message("iMorph обновлён. Аддон установлен или обновлён. Если WoW открыт, может понадобиться перезапуск игры.", 0x40)
+		message("iMorph установлен и подготовлен. Если WoW открыт, может понадобиться перезапуск игры.", 0x40)
 		return
 	}
-	message("iMorph обновлён. Аддон не требовал обновления или отсутствовал в архиве.", 0x40)
+	message("Файлы iMorph установлены.", 0x40)
 }
 func installAddonOnly(){installAddonFor(activeEdition)}
 func installAddonFor(ed string) {
@@ -1230,7 +1230,11 @@ func installAddonFor(ed string) {
 		refresh()
 		return
 	}
-	if message("Установить или обновить аддон iMorph из проверенных файлов? Старая папка будет сохранена в Interface\\iMorphLauncherBackups. Другие аддоны и WTF не изменятся.", 0x24) != 6 {
+	// The explicit Prepare action is consent to prepare the verified files.
+	// Recheck closure immediately before making any changes.
+	paths,ok:=runningGamePaths()
+	if !ok||len(paths)>0{
+		refreshGameIndicator()
 		return
 	}
 	names,e:=syncActiveAddonAt(dir,s.Files)
@@ -1240,12 +1244,10 @@ func installAddonFor(ed string) {
 	}
 	refresh()
 	if e != nil {
-		message("Не удалось обновить аддон.\r\n\r\n"+e.Error(), 0x30)
+		message("Не удалось подготовить iMorph.\r\n\r\n"+e.Error(), 0x30)
 		return
 	}
-	if len(names) > 0 {
-		message("Аддон установлен или обновлён. Если WoW открыт, может понадобиться перезапуск игры.", 0x40)
-	}
+	// Refresh displays the next action; no redundant success dialog.
 }
 func setButton(h uintptr, label string) {if h==0{return};if buttonLabels[h]==label{return};buttonLabels[h] = label; textSet(h, label); invalidate(h) }
 var closeAfterLaunch bool
@@ -1876,7 +1878,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.15.7")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.15.8")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))

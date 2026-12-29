@@ -116,7 +116,7 @@ func TestReusedEditionView(t *testing.T){
 	v:=reusedEditionView(View{Action:"launch",Tone:"ready"},"Menu","Base")
 	if v.Action!="launch"||v.Button!="Запустить Menu"||v.Tone!="ready"{t.Fatal(v)}
 	v=reusedEditionView(View{Action:"addon",Tone:"update"},"Net","Base")
-	if v.Action!="addon"||v.Button!="Подготовить аддон Net"{t.Fatal(v)}
+	if v.Action!="addon"||v.Body!="Net уже установлен. Все необходимые файлы скачаны."{t.Fatal(v)}
 	v=reusedEditionView(View{Action:"details",Tone:"error"},"Menu","Base")
 	if v.Action!="details"||v.Tone!="error"{t.Fatal(v)}
 }
@@ -134,9 +134,17 @@ func TestLaunchPresence(t *testing.T){
 	if stopped.Enabled||stopped.Title!=closed.Title||stopped.Morph!="Menu · совместим"{t.Fatal(stopped)}
 }
 
-func TestAddonPreparationDistinguishesSwitch(t *testing.T){
-	v:=addonPreparationView(true)
-	if v.Action!="addon"||v.Title!="Требуется смена аддона"||v.Button!="Переключить аддон"{t.Fatal(v)}
-	if v=reusedEditionView(v,"Menu","Base");v.Button!="Переключить аддон"{t.Fatal(v)}
-	if v=addonPreparationView(false);v.Button!="Подготовить аддон"||v.Action!="addon"{t.Fatal(v)}
+func TestPreparationPresence(t *testing.T){
+	for _,x:=range []struct{ok bool; running int; enabled bool; title string}{
+		{true,0,true,"Требуется подготовка iMorph"},
+		{true,1,false,"Ожидание закрытия игры"},
+		{true,2,false,"Ожидание закрытия игры"},
+		{false,0,false,"Не удалось проверить запуск игры"},
+	}{
+		v,enabled:=preparationPresenceView(x.ok,x.running,"")
+		if enabled!=x.enabled||v.Title!=x.title||v.Button!="Подготовить iMorph"||v.Action!="addon"{t.Fatal(x,v,enabled)}
+	}
+	v:=reusedEditionView(addonPreparationView(),"Menu","Base")
+	if v.Button!="Подготовить iMorph"{t.Fatal(v)}
+	if ready,enabled:=preparationPresenceView(true,0,v.Body);!enabled||ready.Body!=v.Body{t.Fatal(ready)}
 }
