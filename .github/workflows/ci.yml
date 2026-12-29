@@ -14,6 +14,10 @@ jobs:
         with:
           go-version: '1.23.2'
           cache: false
+      - name: Install standard Windows resource compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binutils-mingw-w64-x86-64
       - name: Run tests and cross-compile Windows x64
         run: python3 build.py
       - uses: actions/upload-artifact@v4

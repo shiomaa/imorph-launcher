@@ -1,5 +1,5 @@
-"""Generate a deterministic AMD64 COFF icon resource using the Go stdlib.
-No external image packages or runtime dependencies are required.
+"""Generate Windows x64 icon resources with Go and GNU windres.
+Windres is build-time only; no new runtime dependencies.
 """
 import os
 import hashlib
@@ -29,41 +29,24 @@ def make_resources(root, temp):
         pack('BBBBHHIH', size % 256, size % 256, 0, 0, 1, 32,
              len(images[i]), i) for i, size in enumerate(SIZES, 1))
     types = {3: images, 14: {GROUP_ID: group}}  # RT_ICON and RT_GROUP_ICON
-    buf = bytearray()
-    relocations = []
-    def alloc(data):
-        at = len(buf)
-        buf.extend(data)
-        return at
-    def write(at, data):
-        buf[at:at+len(data)] = data
-    def directory(keys):
-        return alloc(pack('IIHHHH', 0, 0, 0, 0, 0, len(keys)) + bytes(8 * len(keys)))
-    top = directory(types)
-    leaves = []
-    for i, (kind, items) in enumerate(types.items()):
-        child = directory(items)
-        write(top+16+i*8, pack('II', kind, 0x80000000 | child))
-        for j, (ident, data) in enumerate(items.items()):
-            lang = directory([1033])
-            write(child+16+j*8, pack('II', ident, 0x80000000 | lang))
-            leaf = alloc(bytes(16))
-            write(lang+16, pack('II', 1033, leaf))
-            leaves.append((leaf, data))
-    for leaf, data in leaves:
-        buf.extend(bytes(-len(buf) % 4))
-        offset = alloc(data)
-        write(leaf, pack('IIII', offset, len(data), 0, 0))
-        relocations.append(leaf)
-    buf.extend(bytes(-len(buf) % 4))
-    # IMAGE_REL_AMD64_ADDR32NB: linker adds the resource-section RVA.
-    rel = b''.join(pack('IIH', off, 0, 3) for off in relocations)
-    sym = pack('8sIhHBB', b'.rsrc', 0, 1, 0, 3, 0)
-    head = pack('HHIIIHH', 0x8664, 1, 0, 60+len(buf)+len(rel), 1, 0, 0)
-    sec = pack('8sIIIIIIHHI', b'.rsrc', 0, 0, len(buf), 60,
-               60+len(buf), 0, len(relocations), 0, 0x40300040)
+    # Use the standard Windows resource compiler instead of a handwritten
+    # COFF directory. A .res stream needs no C preprocessor or SDK headers.
+    def res_entry(kind, ident, language, data):
+        header = pack('IIHHHHIHHII', len(data), 32,
+                      0xffff, kind, 0xffff, ident, 0, 0x1030, language, 0, 0)
+        return header + data + bytes(-len(data) % 4)
+
+    # Required null resource header has all metadata fields zero.
+    null_header = pack('IIHHHHIHHII', 0, 32, 0xffff, 0, 0xffff, 0,
+                       0, 0, 0, 0, 0)
+    res = temp / 'icon.res'
+    res.write_bytes(null_header + b''.join(
+        res_entry(kind, ident, 1033, data)
+        for kind, items in types.items() for ident, data in items.items()))
     path = temp / 'icon.syso'
-    path.write_bytes(head+sec+buf+rel+sym+pack('I', 4))
+    compiler = os.environ.get('WINDRES', 'x86_64-w64-mingw32-windres')
+    subprocess.run([compiler, '-J', 'res', '-O', 'coff', '-F', 'pe-x86-64',
+                    '-i', str(res), '-o', str(path)], check=True)
     return path, types
 
 def verify_resources(exe, expected):

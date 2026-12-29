@@ -52,7 +52,7 @@ func main(){
  for _,n:=range []int{16,24,32,48,64,128,256}{
   im:=resize(src,n)
   p:=filepath.Join(os.Args[2],fmt.Sprintf("%d.bin",n))
-  if n<64{fail(os.WriteFile(p,dib(im,n),0644));continue}
+  if n<256{fail(os.WriteFile(p,dib(im,n),0644));continue}
   out,e:=os.Create(p);fail(e);fail(png.Encode(out,im));fail(out.Close())
  }
 }
