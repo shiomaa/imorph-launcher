@@ -92,7 +92,7 @@ func legacyRetailPresent(base string)bool{
 func profilePaths(base string,p gameProfile,edition string)(install,state,audit string){
 	dir:=canonicalProfileDir(base,p,edition)
 	if p.ID=="retail"&&edition=="Base"{
-		if _,e:=os.Lstat(dir);os.IsNotExist(e)&&legacyRetailPresent(base){dir=base}
+		if st,e:=os.Lstat(dir);(e!=nil||!st.IsDir()||st.Mode()&os.ModeSymlink!=0)&&legacyRetailPresent(base){dir=base}
 	}
 	return pathsInProfile(dir)
 }
