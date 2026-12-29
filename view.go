@@ -131,38 +131,82 @@ func preparationPresenceView(verified bool, running int, body string)(View,bool)
 
 // Plain-language summary intentionally excludes paths, hashes and artwork.
 type detailsSummary struct{
-	Game, Build, Selected, Effective, Installed, Latest, Source, Checked, Registered string
+	Game, Build, Selected, Effective, Installed, Latest, Source, Checked, Registered, Action string
 	Count int
+	SiteOK bool
 	Valid, Compatible, AddonKnown, AddonNeedsWork, AddonError bool
 }
+type detailStatus struct{Title,Body,Tone,Icon string}
+func(d detailsSummary) status()detailStatus{
+	switch{
+	case d.Build=="":
+		return detailStatus{"Игра не найдена","Сборка выбранного WoW не определена.","wait","info"}
+	case d.Installed=="":
+		body:="iMorph ещё не установлен."
+		if !d.SiteOK{body="Не удалось проверить наличие версии на сайте."}
+		return detailStatus{"iMorph не установлен",body,"wait","download"}
+	case d.Count==0:
+		return detailStatus{"Нужна проверка файлов","Нет сохранённых данных для полной проверки.","wait","info"}
+	case !d.Valid:
+		return detailStatus{"Требуется восстановление","Не все файлы прошли проверку целостности.","error","info"}
+	case d.Action=="found":
+		return detailStatus{"Найден архив обновления","Архив будет проверен перед установкой.","update","archive"}
+	case d.Compatible&&d.AddonError:
+		return detailStatus{"Не удалось подготовить iMorph","Причина ошибки доступна в диагностике.","error","info"}
+	case d.Compatible&&d.AddonNeedsWork:
+		return detailStatus{"Требуется подготовка iMorph","Все необходимые файлы уже скачаны.","update","archive"}
+	case d.Compatible&&d.SiteOK:
+		return detailStatus{"Версия совместима","Обновление не требуется.","ready","check"}
+	case d.Compatible:
+		return detailStatus{"Совместимость подтверждена","Наличие обновления на сайте не проверено.","wait","info"}
+	case !d.SiteOK:
+		return detailStatus{"Проверка не завершена","Не удалось получить данные с сайта iMorph.","wait","info"}
+	case d.Latest=="Не опубликована":
+		return detailStatus{"Ожидается обновление","Совместимая версия пока не найдена на сайте.","wait","info"}
+	case d.Latest!=""&&versionGreater(d.Latest,d.Installed):
+		return detailStatus{"Доступно обновление","Опубликована новая версия для этой сборки.","update","download"}
+	default:
+		return detailStatus{"Совместимость не подтверждена","Проверь доступную версию и файлы.","wait","info"}
+	}
+}
+func(d detailsSummary) variant()string{
+	if d.Effective!=""&&d.Effective!=d.Selected{return d.Effective+" (выбран "+d.Selected+")"}
+	return detailValue(d.Selected)
+}
+func detailValue(s string)string{if s==""{return "Не определено"};return s}
+func(d detailsSummary) integrity()(string,string){
+	if d.Count==0{return "Нет данных","wait"}
+	if d.Valid{return fmt.Sprintf("Проверено %d из %d",d.Count,d.Count),"ready"}
+	return "Проверка не пройдена","error"
+}
+func(d detailsSummary) readiness()(string,string){
+	switch{
+	case d.Installed=="":return "Не установлен","wait"
+	case d.AddonError:return "Ошибка подготовки","error"
+	case d.AddonNeedsWork:return "Нужна подготовка","update"
+	case d.Compatible&&d.Action!="found"&&d.SiteOK:return "Готов","ready"
+	case d.Compatible&&d.Action!="found":return "Версия проверена","wait"
+	case d.Valid&&d.SiteOK&&(d.Action=="download"||d.Action=="site"||d.Action=="found"):return "Нужна установка","update"
+	default:return "Не подтверждён","wait"
+	}
+}
 func(d detailsSummary) text()string{
-	value:=func(s string)string{if s==""{return "Не определено"};return s}
-	variant:=d.Selected
-	if d.Effective!=""&&d.Effective!=d.Selected{variant=d.Effective+" (выбран "+d.Selected+")"}
-	installed:=d.Installed
-	if installed==""{installed="Не зарегистрирован"}
-	files:="Проверка не пройдена"
-	if d.Count==0{files="Нет данных для проверки"}else if d.Valid{files=fmt.Sprintf("%d из %d файлов совпадают",d.Count,d.Count)}
-	addon:="Нет данных"
-	if d.AddonError{addon="Не удалось проверить"}else if d.AddonNeedsWork{addon="Требуется подготовка iMorph"}else if d.AddonKnown{addon="В порядке"}
-	status:="Совместимость не подтверждена"
-	if d.Compatible{status="Версия совместима по данным проверки"}
+	status:=d.status()
+	files,_:=d.integrity()
+	prep,_:=d.readiness()
+	installed:=d.Installed;if installed==""{installed="Не установлен"}
 	return strings.Join([]string{
-		status,"",
+		status.Title,status.Body,"",
 		"World of Warcraft",
-		"Версия игры: "+value(d.Game),
-		"Сборка: "+value(d.Build),"",
-		"iMorph",
-		"Вариант: "+value(variant),
+		"Версия игры: "+detailValue(d.Game),
+		"Сборка: "+detailValue(d.Build),"",
+		"iMorph · "+d.variant(),
 		"Установленная версия: "+installed,
-		"Версия для этой сборки: "+value(d.Latest),
-		"Целостность: "+files,
-		"Игровые файлы: "+addon,"",
-		"Обновления",
-		"Источник проверки: imorph.dev",
-		"Источник установки: "+value(d.Source),
-		"Последняя проверка сайта: "+value(d.Checked),
-		"Последняя регистрация файлов: "+value(d.Registered),
+		"Доступная версия: "+detailValue(d.Latest),
+		"Целостность файлов: "+files,
+		"Состояние iMorph: "+prep,"",
+		"Источник обновлений: imorph.dev",
+		"Последняя проверка: "+detailValue(d.Checked),
 	},"\r\n")
 }
 func detailsReleaseLabel(game string,releases []Release,siteOK bool)string{

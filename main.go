@@ -543,7 +543,7 @@ var alternativesOpen bool
 var homeAlternatives []uintptr
 var currentAction string
 var lastDetails string
-var lastDetailsSummary string
+var lastDetailsModel *detailsSummary
 var statusColor uintptr = 0xD6B6A0
 var backgroundBrush, cardBrush, navBrush uintptr
 var gameCaption, morphCaption uintptr
@@ -685,7 +685,7 @@ func refreshMode(force bool) {
 	textSet(statusLabel, "Проверка совместимости")
 	textSet(foundLabel, "Проверяем установленную игру и файлы iMorph.")
 	lastDetails="Проверка выбранного профиля…"
-	lastDetailsSummary=""
+	lastDetailsModel=nil
 	textSet(info,lastDetails)
 	statusColor = rgb(166, 169, 193)
 	secondaryControls = nil
@@ -806,12 +806,12 @@ func finishRefresh(){
 	checked:="Не удалось проверить"
 	if g!=""&&e==nil&&!result.checkedAt.IsZero(){checked=result.checkedAt.Local().Format("02.01.2006 15:04")}
 	if g==""{checked="Сборка не определена"}
-	lastDetailsSummary=(detailsSummary{
+	lastDetailsModel=&detailsSummary{
 		Game:activeProfile.Label,Build:g,Selected:activeEdition,Effective:effectiveEdition(),
 		Installed:s.Morph,Latest:detailsReleaseLabel(g,r,e==nil),Source:source,Checked:checked,Registered:date,
-		Count:len(s.Files),Valid:validFiles,Compatible:canLaunch,
+		Count:len(s.Files),Valid:validFiles,Compatible:canLaunch,SiteOK:e==nil&&g!="",
 		AddonKnown:addonText=="файлы аддона совпадают с архивом",AddonNeedsWork:addonMissing,AddonError:addonErr!=nil,
-	}).text()
+	}
 	v := viewFor(g, s.Game, s.Morph, validFiles, canLaunch, e == nil, hasGame(r, g), foundPath != "")
 	if len(s.Files) == 0 && s.Morph != "" && s.Game == g && releaseAllowed(r, g, s.Morph, s.Source) {
 		v = View{"Нужна проверка файлов", "Для проверки необходим исходный ZIP. Совпадающие файлы не будут заменены.", "Проверить файлы", "register", "update", false, false, true}
@@ -856,6 +856,7 @@ func finishRefresh(){
 		v.Body="Установлен "+result.lower+". Совместимый архив "+activeEdition+" будет проверен."
 		v.Button="Перейти на "+activeEdition
 	}
+	lastDetailsModel.Action=v.Action
 	currentAction = v.Action
 	switch v.Tone {
 	case "ready":
@@ -1369,23 +1370,33 @@ func toggleSettings() {
 	applyPanels()
 }
 func toggleDetails() {
-	body:=lastDetailsSummary
-	if body==""{body="Проверка выбранного профиля ещё не завершена."}
+	model:=lastDetailsModel
+	body:="Проверка выбранного профиля ещё не завершена."
+	if model!=nil{body=model.text()}
 	technical:=lastDetails
 	if technical==""{technical=body}
 	technical="iMorph Launcher "+launcherVersion+"\r\n"+technical+"\r\nФон: "+artworkStatus(activeProfile.ID)
 	detailed:=false
+	copyStatus:=""
 	for{
 		title,content:="Подробнее",body
-		choice:=modalChoice{281,"Техническая информация","Контрольные суммы, пути и причины ошибок.","info"}
-		if detailed{title,content="Техническая информация",technical;choice=modalChoice{282,"Назад","Вернуться к основным сведениям.","info"}}
-		c,ok:=showStyledMessage(title+"\r\n\r\n"+content,0x40,choice,modalChoice{283,"Копировать диагностику","Скопировать сведения в буфер обмена.","file"})
+		choices:=[]modalChoice{{281,"Диагностика","","info"},{284,"imorph.dev ↗","","link"}}
+		modalDetailsModel=model
+		if detailed{
+			modalDetailsModel=nil
+			title,content="Диагностика",technical
+			if copyStatus!=""{content=copyStatus+"\r\n\r\n"+content}
+			choices=[]modalChoice{{282,"Назад","","info"},{283,"Копировать","","file"}}
+		}
+		c,ok:=showStyledMessage(title+"\r\n\r\n"+content,0x4040,choices...)
+		modalDetailsModel=nil
 		if !ok{message(title+"\r\n\r\n"+content,0x40);return}
 		switch c{
-		case 281:detailed=true
-		case 282:detailed=false
+		case 281:detailed=true;copyStatus=""
+		case 282:detailed=false;copyStatus=""
 		case 283:
-			if copyDiagnostic(technical){message("Диагностика скопирована.",0x40)}else{message("Не удалось скопировать диагностику. Буфер обмена недоступен.",0x30)}
+			if copyDiagnostic(technical){copyStatus="Диагностика скопирована."}else{copyStatus="Буфер обмена недоступен. Повтори попытку."}
+		case 284:browse()
 		default:return
 		}
 	}
@@ -1906,7 +1917,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.15.9")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.16.0")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))

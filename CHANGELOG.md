@@ -1,3 +1,8 @@
+## 0.16.0 — Final compatibility details layout
+
+- Native compact status header, two grouped sections, explicit source link and check time. Distinguish readiness, preparation, missing files, unpublished releases, and network failures without equating a verified file count with runtime success.
+- Move clipboard copy into diagnostics; show feedback without an extra confirmation popup. Keep keyboard-accessible native buttons and a readable fallback on small screens. No new dependencies, timers or launch/update behavior changes.
+
 ## 0.15.9 — Clear compatibility details
 
 - Separate plain-language game, version, file integrity and update-source information from technical diagnostics. Show the effective edition, distinguish unavailable release metadata from an incompatible build, and report successful file counts only after full verification.

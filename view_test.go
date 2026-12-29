@@ -150,16 +150,37 @@ func TestPreparationPresence(t *testing.T){
 }
 
 func TestDetailsSummaryClearAndTruthful(t *testing.T){
-	d:=detailsSummary{Game:"Retail / Midnight",Build:"12.1.7.71586",Selected:"Base",Effective:"Menu",Installed:"1.5.395",Latest:"1.5.395",Source:"imorph.dev",Count:4,Valid:true,Compatible:true,AddonKnown:true}
+	d:=detailsSummary{Game:"Retail / Midnight",Build:"12.1.7.71586",Selected:"Base",Effective:"Menu",Installed:"1.5.395",Latest:"1.5.395",Source:"imorph.dev",Count:4,Valid:true,Compatible:true,AddonKnown:true,SiteOK:true,Action:"launch"}
 	s:=d.text()
-	for _,want:=range []string{"Menu (выбран Base)","4 из 4 файлов совпадают","Игровые файлы: В порядке","Источник проверки: imorph.dev"}{if !strings.Contains(s,want){t.Fatal(want,s)}}
+	for _,want:=range []string{"Menu (выбран Base)","Проверено 4 из 4","Состояние iMorph: Готов","Источник обновлений: imorph.dev"}{if !strings.Contains(s,want){t.Fatal(want,s)}}
 	for _,bad:=range []string{"SHA-256","Фон:","Папка:"}{if strings.Contains(s,bad){t.Fatal(bad,s)}}
 	d.Valid=false;d.Compatible=false;d.AddonKnown=false;d.AddonNeedsWork=true
-	if s=d.text();strings.Contains(s,"4 из 4")||!strings.Contains(s,"Требуется подготовка iMorph"){t.Fatal(s)}
+	if s=d.text();strings.Contains(s,"4 из 4")||!strings.Contains(s,"Требуется восстановление"){t.Fatal(s)}
 	d=detailsSummary{}
-	if s=d.text();!strings.Contains(s,"Нет данных для проверки")||strings.Contains(s,"0 из 0"){t.Fatal(s)}
+	if s=d.text();!strings.Contains(s,"Нет данных")||strings.Contains(s,"0 из 0"){t.Fatal(s)}
 }
 func TestDetailsReleaseLabel(t *testing.T){
 	r:=[]Release{{Game:"1",Morph:"2"},{Game:"3",Morph:"4"}}
 	if detailsReleaseLabel("1",r,true)!="2"||detailsReleaseLabel("5",r,true)!="Не опубликована"||detailsReleaseLabel("1",r,false)!="Не удалось проверить"{t.Fatal("incorrect release summary")}
+}
+
+func TestDetailsStatusMatrix(t *testing.T){
+	base:=detailsSummary{Game:"Retail",Build:"12.1.7.71586",Installed:"1.5.395",Latest:"1.5.395",Count:4,Valid:true,Compatible:true,AddonKnown:true,SiteOK:true,Action:"launch"}
+	for _,x:=range []struct{name,title,tone string;change func(*detailsSummary)}{
+		{"ready","Версия совместима","ready",func(d *detailsSummary){}},
+		{"update","Доступно обновление","update",func(d *detailsSummary){d.Compatible=false;d.Latest="1.5.396";d.Action="download"}},
+		{"offline","Проверка не завершена","wait",func(d *detailsSummary){d.Compatible=false;d.SiteOK=false;d.Action="refresh"}},
+		{"manual offline","Совместимость подтверждена","wait",func(d *detailsSummary){d.SiteOK=false}},
+		{"damaged","Требуется восстановление","error",func(d *detailsSummary){d.Compatible=false;d.Valid=false}},
+		{"prepare","Требуется подготовка iMorph","update",func(d *detailsSummary){d.AddonNeedsWork=true;d.Action="addon"}},
+		{"addon error","Не удалось подготовить iMorph","error",func(d *detailsSummary){d.AddonError=true;d.Action="details"}},
+		{"unpublished","Ожидается обновление","wait",func(d *detailsSummary){d.Compatible=false;d.Latest="Не опубликована"}},
+		{"archive","Найден архив обновления","update",func(d *detailsSummary){d.Action="found"}},
+		{"same version unverified","Совместимость не подтверждена","wait",func(d *detailsSummary){d.Compatible=false;d.Action="download"}},
+		{"not installed","iMorph не установлен","wait",func(d *detailsSummary){d.Installed="";d.Count=0;d.Compatible=false}},
+		{"missing game","Игра не найдена","wait",func(d *detailsSummary){d.Build="";d.Compatible=false}},
+	}{
+		d:=base;x.change(&d)
+		if got:=d.status();got.Title!=x.title||got.Tone!=x.tone{t.Fatal(x.name,got)}
+	}
 }

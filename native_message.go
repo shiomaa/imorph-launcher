@@ -16,6 +16,8 @@ var modalResult uintptr
 var modalTone uintptr
 var modalClassReady bool
 var modalDiscordChoice bool
+var modalCompact,modalStructured bool
+var modalDetailsModel *detailsSummary
 type modalChoice struct { ID uintptr; Title, Description, Icon string }
 var modalChoices map[uintptr]modalChoice
 var modalOrder []uintptr
@@ -68,6 +70,7 @@ func modalProc(h, m, w, l uintptr) uintptr {
 			return 0
 		}
 		d := (*drawItem)(unsafe.Pointer(l))
+		if modalStructured&&d.Hwnd==modalBody&&modalDetailsModel!=nil{drawDetailsPanel(d, *modalDetailsModel);return 1}
 		choice,isChoice:=modalChoices[d.Hwnd]
 		if !isChoice&&d.Hwnd != modalYes && d.Hwnd != modalNo {
 			break
@@ -76,6 +79,7 @@ func modalProc(h, m, w, l uintptr) uintptr {
 		if d.Hwnd == modalNo||isChoice||len(modalChoices)>0 {
 			fill = rgb(43, 42, 63)
 		}
+		if modalCompact&&isChoice&&choice.ID==283{fill=rgb(100,62,174)}
 		selectedChoice:=isChoice&&strings.HasPrefix(choice.Icon,"selected:")
 		if selectedChoice{fill=rgb(64,49,89)}
 		if d.State&1 != 0 {
@@ -84,7 +88,7 @@ func modalProc(h, m, w, l uintptr) uintptr {
 		width, height := d.Rect.Right-d.Rect.Left, d.Rect.Bottom-d.Rect.Top
 		focus := d.State&0x10 != 0
 		blitPixels(d.DC, d.Rect.Left, d.Rect.Top, width, height, roundedPixels(int(width), int(height), float64(height)/4, dibColor(rgb(24, 24, 36)), dibColor(fill), dibColor(rgb(190, 180, 230)), focus))
-		if isChoice{
+		if isChoice&&!modalCompact{
 			u:=func(n int)int{return max(1,n*int(height)/64)}
 			x,y:=int(d.Rect.Left),int(d.Rect.Top)
 			drawNativeIcon(d.DC,strings.TrimPrefix(choice.Icon,"selected:"),int32(x+u(13)),int32(y+u(20)),int32(u(24)),rgb(190,170,230),fill)
@@ -149,9 +153,11 @@ func showNativeDialog(s string, flags uintptr, choices []modalChoice, fields []m
 		modalClassReady = true
 	}
 	confirm := flags&15 == 4
+	modalCompact=flags&0x4000!=0
+	modalStructured=false
 	modalDiscordChoice=flags&0x2000!=0
 	modalFieldValues=nil
-	defer func(){modalDiscordChoice=false;modalChoices=nil;modalOrder=nil;modalFieldHandles=nil}()
+	defer func(){modalDiscordChoice=false;modalChoices=nil;modalOrder=nil;modalFieldHandles=nil;modalCompact=false;modalStructured=false}()
 	title, positive, negative := "iMorph Launcher", "Понятно", "Отмена"
 	modalTone = rgb(147, 181, 255)
 	switch flags & 0xf0 {
@@ -190,7 +196,9 @@ func showNativeDialog(s string, flags uintptr, choices []modalChoice, fields []m
 		return 0, false
 	}
 	workW, workH := int(mi.Work.Right-mi.Work.Left), int(mi.Work.Bottom-mi.Work.Top)
-	if len(choices)>0||len(fields)>0{scale=min(scale,max(55,(workH-60)*100/(240+76*len(choices)+65*len(fields))))}
+	if modalCompact&&modalDetailsModel!=nil{
+		scale=min(scale,max(55,(workH-60)*100/535),max(55,(workW-40)*100/560))
+	}else if len(choices)>0||len(fields)>0{scale=min(scale,max(55,(workH-60)*100/(240+76*len(choices)+65*len(fields))))}
 	modalFont, modalHeadingFont, modalButtonFont = makeModalFont(px(16), 400), makeModalFont(px(23), 700), makeModalFont(px(16), 600)
 	defer func() {
 		for _, f := range []uintptr{modalFont, modalHeadingFont, modalButtonFont} {
@@ -223,10 +231,21 @@ func showNativeDialog(s string, flags uintptr, choices []modalChoice, fields []m
 	}
 	titleH := max(px(32), measure(title, modalHeadingFont)+px(4))
 	naturalH := max(px(44), measure(s, modalFont)+px(10))
-	maxBody := max(px(48), workH-px(175)-titleH-px(74)*len(choices)-px(65)*len(fields))
-	bodyH := min(naturalH, maxBody)
 	choiceHeight:=px(65)*len(fields)
-	if len(choices)>0{choiceHeight+=len(choices)*px(74)}
+	if !modalCompact{choiceHeight+=len(choices)*px(74)}
+	if modalCompact&&modalDetailsModel!=nil&&width>=px(500)&&workH>=px(535)+40{
+		modalStructured=true
+		naturalH=px(304)
+		choiceHeight+=px(60)
+	}
+	maxBody := max(px(48), workH-px(150)-titleH-choiceHeight)
+	if modalStructured&&naturalH>maxBody{
+		modalStructured=false
+		choiceHeight-=px(60)
+		naturalH=max(px(44),measure(s,modalFont)+px(10))
+		maxBody=max(px(48),workH-px(150)-titleH-choiceHeight)
+	}
+	bodyH := min(naturalH, maxBody)
 	height := margin + titleH + px(10) + bodyH + px(16) + choiceHeight + px(42) + margin
 	const style = 0x80C80000 // owned popup, caption and system menu
 	r := rect{Right: int32(width), Bottom: int32(height)}
@@ -253,7 +272,10 @@ func showNativeDialog(s string, flags uintptr, choices []modalChoice, fields []m
 	}
 	modalTitle = modalChild(h, "STATIC", title, margin, margin, width-2*margin, titleH, 0, 0x80, modalHeadingFont)
 	bodyY := margin + titleH + px(10)
-	if naturalH > bodyH {
+	if modalStructured{
+		// Native owner-drawn static retains the readable text as its accessible name.
+		modalBody=modalChild(h,"STATIC",s,margin,bodyY,width-2*margin,bodyH,285,0x0d,modalFont)
+	}else if naturalH > bodyH {
 		modalBody = modalChild(h, "EDIT", s, margin, bodyY, width-2*margin, bodyH, 103, 0x00210044|0x800, modalFont)
 	} else {
 		modalBody = modalChild(h, "STATIC", s, margin, bodyY, width-2*margin, bodyH, 0, 0x80, modalFont)
@@ -265,15 +287,40 @@ func showNativeDialog(s string, flags uintptr, choices []modalChoice, fields []m
 		if ed==0{user.NewProc("DestroyWindow").Call(h);return 0,false}
 		modalFieldHandles=append(modalFieldHandles,ed);modalOrder=append(modalOrder,ed);by+=px(65)
 	}
+	bw := (width - 2*margin - px(10)) / 2
 	if len(choices)>0{
 		modalChoices=make(map[uintptr]modalChoice)
-		for _,choice:=range choices{
-			btn:=modalChild(h,"BUTTON",choice.Title,margin,by,width-2*margin,px(64),int(choice.ID),0x1000b,modalButtonFont)
-			if btn==0{user.NewProc("DestroyWindow").Call(h);return 0,false}
-			modalChoices[btn]=choice;modalOrder=append(modalOrder,btn);by+=px(74)
+		if modalCompact{
+			footer:=len(choices)
+			if modalStructured{
+				footer--
+				half:=(width-2*margin-px(10))/2
+				modalChild(h,"STATIC","Источник обновлений",margin,by,half,px(20),0,0x80,modalFont)
+				modalChild(h,"STATIC","Последняя проверка",width-margin-half,by,half,px(20),0,0x82,modalFont)
+				modalChild(h,"STATIC",detailValue(modalDetailsModel.Checked),width-margin-half,by+px(25),half,px(24),0,0x82,modalFont)
+				for _,choice:=range choices{if choice.ID==284{
+					btn:=modalChild(h,"BUTTON",choice.Title,margin,by+px(21),px(146),px(30),int(choice.ID),0x1000b,modalButtonFont)
+					if btn==0{user.NewProc("DestroyWindow").Call(h);return 0,false}
+					modalChoices[btn]=choice;modalOrder=append(modalOrder,btn)
+				}}
+				by+=px(60)
+			}
+			bw=(width-2*margin-footer*px(10))/(footer+1)
+			i:=0
+			for _,choice:=range choices{
+				if modalStructured&&choice.ID==284{continue}
+				btn:=modalChild(h,"BUTTON",choice.Title,margin+i*(bw+px(10)),by,bw,px(42),int(choice.ID),0x1000b,modalButtonFont)
+				if btn==0{user.NewProc("DestroyWindow").Call(h);return 0,false}
+				modalChoices[btn]=choice;modalOrder=append(modalOrder,btn);i++
+			}
+		}else{
+			for _,choice:=range choices{
+				btn:=modalChild(h,"BUTTON",choice.Title,margin,by,width-2*margin,px(64),int(choice.ID),0x1000b,modalButtonFont)
+				if btn==0{user.NewProc("DestroyWindow").Call(h);return 0,false}
+				modalChoices[btn]=choice;modalOrder=append(modalOrder,btn);by+=px(74)
+			}
 		}
 	}
-	bw := (width - 2*margin - px(10)) / 2
 	modalYes = modalChild(h, "BUTTON", positive, width-margin-bw, by, bw, px(42), 101, 0x1000b, modalButtonFont)
 	modalNo = 0
 	if confirm {
@@ -365,4 +412,46 @@ func copyDiagnostic(s string)bool{
 	if ok,_,_:=user.NewProc("SetClipboardData").Call(13,h);ok==0{return false}
 	owned=false
 	return true
+}
+
+// Draw only when this modal is visible; no new animation or idle work.
+func detailTone(tone string)uintptr{
+	switch tone{case "ready":return rgb(101,214,163);case "update":return rgb(142,187,250);case "error":return rgb(239,136,152);default:return rgb(235,193,123)}
+}
+func drawDetailsPanel(d *drawItem,model detailsSummary){
+	w,h:=int(d.Rect.Right-d.Rect.Left),int(d.Rect.Bottom-d.Rect.Top)
+	if w<=0||h<=0{return}
+	x,y:=int(d.Rect.Left),int(d.Rect.Top)
+	u:=func(n int)int{return max(1,n*h/304)}
+	bg,card:=rgb(24,24,36),rgb(36,36,48)
+	muted,normal:=rgb(181,175,201),rgb(229,226,240)
+	area:=rect{Left:d.Rect.Left,Top:d.Rect.Top,Right:d.Rect.Right,Bottom:d.Rect.Bottom}
+	user.NewProc("FillRect").Call(d.DC,uintptr(unsafe.Pointer(&area)),backgroundBrush)
+	status:=model.status()
+	c:=detailTone(status.Tone)
+	blitPixels(d.DC,int32(x),int32(y+u(4)),int32(u(44)),int32(u(44)),roundedPixels(u(44),u(44),float64(u(10)),dibColor(bg),dibColor(card),dibColor(card),false))
+	drawNativeIcon(d.DC,status.Icon,int32(x+u(10)),int32(y+u(14)),int32(u(24)),c,card)
+	drawSurfaceText(d.DC,status.Title,uiRect{x+u(56),y,w-u(56),u(24)},modalButtonFont,c,0x8824)
+	drawSurfaceText(d.DC,status.Body,uiRect{x+u(56),y+u(25),w-u(56),u(39)},modalFont,muted,0x810)
+	cardTop:=y+u(68);cardH:=h-u(68)
+	blitPixels(d.DC,int32(x),int32(cardTop),int32(w),int32(cardH),roundedPixels(w,cardH,float64(u(12)),dibColor(bg),dibColor(card),dibColor(card),false))
+	left,pad:=x+u(15),u(15)
+	inner:=w-2*pad
+	row:=func(yy int,label,value string,color uintptr){
+		lw:=inner*46/100
+		drawSurfaceText(d.DC,label,uiRect{left,y+u(yy),lw,u(23)},modalFont,muted,0x8824)
+		drawSurfaceText(d.DC,value,uiRect{left+lw+u(6),y+u(yy),inner-lw-u(6),u(23)},modalFont,color,0x8826)
+	}
+	drawSurfaceText(d.DC,"World of Warcraft",uiRect{left,y+u(78),inner,u(22)},modalButtonFont,normal,0x8824)
+	row(101,"Версия игры",detailValue(model.Game),normal)
+	row(125,"Сборка",detailValue(model.Build),normal)
+	line:=rect{Left:int32(left),Top:int32(y+u(154)),Right:int32(left+inner),Bottom:int32(y+u(154)+1)}
+	br:=brush(rgb(57,56,71));if br!=0{user.NewProc("FillRect").Call(d.DC,uintptr(unsafe.Pointer(&line)),br);gdi.NewProc("DeleteObject").Call(br)}
+	drawSurfaceText(d.DC,"iMorph",uiRect{left,y+u(161),inner/3,u(22)},modalButtonFont,normal,0x8824)
+	drawSurfaceText(d.DC,model.variant(),uiRect{left+inner/3,y+u(161),inner-inner/3,u(22)},modalButtonFont,rgb(196,175,233),0x8826)
+	installed:=model.Installed;if installed==""{installed="Не установлен"}
+	row(185,"Установленная версия",installed,normal)
+	row(209,"Доступная версия",detailValue(model.Latest),normal)
+	files,ft:=model.integrity();row(233,"Целостность файлов",files,detailTone(ft))
+	prep,pt:=model.readiness();row(257,"Состояние iMorph",prep,detailTone(pt))
 }
