@@ -292,3 +292,52 @@ func TestKnownOppositeAddonDiscardedAfterSwitch(t *testing.T){
 	if _,e:=syncAddons(next,wow,n,m);e!=nil{t.Fatal(e)}
 	if _,e:=os.Stat(filepath.Join(filepath.Dir(wow),"Interface","iMorphLauncherBackups"));!os.IsNotExist(e){t.Fatal("backup retained",e)}
 }
+
+func TestMultiAddonFailureRollsBackNewAddon(t *testing.T){
+	src,wow,m:=addonFixture(t,"iMorph")
+	for n,b:=range map[string]string{"iMorphNet/iMorphNet.toc":"## Interface: 123","iMorphNet/Main.lua":"-- new"}{
+		p:=filepath.Join(src,filepath.FromSlash(n))
+		if e:=os.MkdirAll(filepath.Dir(p),0755);e!=nil{t.Fatal(e)}
+		if e:=os.WriteFile(p,[]byte(b),0600);e!=nil{t.Fatal(e)}
+		m[n]=fmt.Sprintf("%x",sha256.Sum256([]byte(b)))
+	}
+	root:=filepath.Join(filepath.Dir(wow),"Interface","AddOns")
+	other:=filepath.Join(root,"iMorphNet")
+	if e:=os.MkdirAll(other,0755);e!=nil{t.Fatal(e)}
+	for n,b:=range map[string]string{"iMorphNet.toc":"## Interface: 123","Main.lua":"user old"}{
+		if e:=os.WriteFile(filepath.Join(other,n),[]byte(b),0600);e!=nil{t.Fatal(e)}
+	}
+	// The first addon is newly installed; the second replacement must fail
+	// when its backup directory cannot be created.
+	block:=filepath.Join(filepath.Dir(root),"iMorphLauncherBackups")
+	if e:=os.WriteFile(block,[]byte("keep"),0600);e!=nil{t.Fatal(e)}
+	names,e:=syncAddons(src,wow,m)
+	if e==nil||len(names)!=0{t.Fatal("failed transaction reported as installed",names,e)}
+	if _,e:=os.Lstat(filepath.Join(root,"iMorph"));!os.IsNotExist(e){t.Fatal("first addon not rolled back",e)}
+	if b,e:=os.ReadFile(filepath.Join(other,"Main.lua"));e!=nil||string(b)!="user old"{t.Fatal("old addon lost",e)}
+	if b,e:=os.ReadFile(block);e!=nil||string(b)!="keep"{t.Fatal("unrelated file lost",e)}
+}
+func TestRollbackCompletedAddonPreservesUnknownFiles(t *testing.T){
+	for _,changed:=range []bool{false,true}{
+		t.Run(fmt.Sprint(changed),func(t *testing.T){
+			root:=t.TempDir()
+			dest:=filepath.Join(root,"AddOns","iMorph")
+			old:=filepath.Join(root,"backup")
+			for _,p:=range []string{dest,old}{if e:=os.MkdirAll(p,0755);e!=nil{t.Fatal(e)}}
+			b:=[]byte("new")
+			if e:=os.WriteFile(filepath.Join(dest,"Main.lua"),b,0600);e!=nil{t.Fatal(e)}
+			if e:=os.WriteFile(filepath.Join(old,"Main.lua"),[]byte("old custom"),0600);e!=nil{t.Fatal(e)}
+			m:=map[string]string{"Main.lua":fmt.Sprintf("%x",sha256.Sum256(b))}
+			if changed{if e:=os.WriteFile(filepath.Join(dest,"extra.lua"),[]byte("keep"),0600);e!=nil{t.Fatal(e)}}
+			e:=rollbackCompletedAddon(parkedAddon{path:old,dest:dest,files:m})
+			if changed{
+				if e==nil{t.Fatal("unknown data discarded")}
+				if b,e:=os.ReadFile(filepath.Join(dest,"extra.lua"));e!=nil||string(b)!="keep"{t.Fatal("user file lost",e)}
+				if _,e:=os.Stat(filepath.Join(old,"Main.lua"));e!=nil{t.Fatal("old copy lost",e)}
+			}else{
+				if e!=nil{t.Fatal(e)}
+				if b,e:=os.ReadFile(filepath.Join(dest,"Main.lua"));e!=nil||string(b)!="old custom"{t.Fatal("old addon not restored",e)}
+			}
+		})
+	}
+}

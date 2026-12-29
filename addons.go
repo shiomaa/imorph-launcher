@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -53,6 +54,7 @@ func addonSpecs(manifest map[string]string) ([]addonSpec, error) {
 
 func retailAddonRoot(wow string) (string, error) {
 	root := filepath.Dir(wow)
+	if e:=ordinaryDirectory(root,false);e!=nil{return "",e}
 	if _, ok := profileForPath(wow); !ok {
 		return "", fmt.Errorf("выбери исполняемый файл в папке поддерживаемого клиента WoW")
 	}
@@ -109,6 +111,7 @@ func missingAddons(root string, specs []addonSpec) ([]addonSpec, error) {
 
 // Verify managed files without following symlinks. Extra files do not force an update.
 func addonMatches(root string, spec addonSpec) (bool, error) {
+	if e:=ordinaryDirectory(root,false);e!=nil{return false,e}
 	same := true
 	for _, n := range sortedNames(spec.files) {
 		path := root
@@ -180,8 +183,20 @@ func syncAddons(source, wow string, manifest map[string]string, previous ...map[
 	var completed []parkedAddon
 	parked:=map[string]string{}
 	restore:=func(cause error)error{
+		// Undo every completed replacement in reverse order, not just
+		// conflicting folders. Preserve unknown files if rollback is blocked.
+		for i:=len(completed)-1;i>=0;i--{
+			if re:=rollbackCompletedAddon(completed[i]);re!=nil{cause=errors.Join(cause,re)}
+		}
 		for dest,backup:=range parked{
-			if re:=os.Rename(backup,dest);re!=nil{return fmt.Errorf("%v; резервная копия прежнего аддона: %s; %v",cause,backup,re)}
+			if _,re:=os.Lstat(dest);!os.IsNotExist(re){
+				cause=errors.Join(cause,fmt.Errorf("папка занята, прежний аддон сохранён: %s",backup))
+				continue
+			}
+			if re:=os.Rename(backup,dest);re!=nil{
+				cause=errors.Join(cause,fmt.Errorf("резервная копия прежнего аддона: %s; %w",backup,re))
+				continue
+			}
 			_ = os.Remove(filepath.Dir(backup))
 		}
 		return cause
@@ -194,14 +209,15 @@ func syncAddons(source, wow string, manifest map[string]string, previous ...map[
 	for _, spec := range missing {
 		e = installOneAddon(source, root, spec, &completed)
 		if e != nil {
-			return installed, restore(e)
+			return nil, restore(e)
 		}
 		installed = append(installed, spec.name)
 	}
 	if len(parked)>0&&len(installed)==0{installed=append(installed,specs[0].name)}
-	for dest,backup:=range parked{completed=append(completed,parkedAddon{filepath.Base(dest),backup,true})}
+	for dest,backup:=range parked{completed=append(completed,parkedAddon{name:filepath.Base(dest),path:backup,nested:true})}
 	// Only after the entire sync succeeded, discard exact known package copies.
 	for _,b:=range completed{
+		if b.path==""{continue}
 		for _,m:=range append(previous,manifest){
 			known,err:=addonSpecs(m);if err!=nil{continue}
 			removed:=false
@@ -215,13 +231,43 @@ func syncAddons(source, wow string, manifest map[string]string, previous ...map[
 	if st,e:=os.Lstat(backupRoot);e==nil&&st.IsDir()&&st.Mode()&os.ModeSymlink==0{_ = os.Remove(backupRoot)}
 	return installed, nil
 }
-type parkedAddon struct{name,path string;nested bool}
+type parkedAddon struct{
+	name,path,dest string
+	nested bool
+	files map[string]string
+}
+// Park the known newly installed tree before restoring its predecessor.
+// If it has changed, do not move or delete it. No unrelated data is touched.
+func rollbackCompletedAddon(b parkedAddon)error{
+	if !exactManagedTree(b.dest,b.files){
+		return fmt.Errorf("новая папка изменилась: %s; прежняя копия: %s",b.dest,b.path)
+	}
+	holder,e:=os.MkdirTemp(filepath.Dir(filepath.Dir(b.dest)),".imorph-addon-rollback-")
+	if e!=nil{return e}
+	newTree:=filepath.Join(holder,"new")
+	if e=os.Rename(b.dest,newTree);e!=nil{_ = os.Remove(holder);return e}
+	if b.path!=""{
+		if e=os.Rename(b.path,b.dest);e!=nil{
+			if re:=os.Rename(newTree,b.dest);re!=nil{
+				return fmt.Errorf("не удалось восстановить аддон: %v; новые файлы: %s; прежние: %s; %v",e,newTree,b.path,re)
+			}
+			_ = os.Remove(holder)
+			return fmt.Errorf("прежняя копия сохранена: %s; %w",b.path,e)
+		}
+	}
+	if !discardManagedTree(newTree,b.files){
+		return fmt.Errorf("временная папка сохранена: %s",newTree)
+	}
+	_ = os.Remove(holder)
+	return nil
+}
 func installOneAddon(source, root string, spec addonSpec, completed *[]parkedAddon) error {
 	stage, e := os.MkdirTemp(filepath.Dir(root), ".imorph-addon-stage-")
 	if e != nil {
 		return e
 	}
-	defer os.RemoveAll(stage)
+	keepStage:=false
+	defer func(){if !keepStage{_ = os.RemoveAll(stage)}}()
 	for _, n := range sortedNames(spec.files) {
 		target := filepath.Join(stage, filepath.FromSlash(n))
 		if e = os.MkdirAll(filepath.Dir(target), 0755); e != nil {
@@ -238,6 +284,7 @@ func installOneAddon(source, root string, spec addonSpec, completed *[]parkedAdd
 		}
 		h := sha256.New()
 		_, e = io.Copy(io.MultiWriter(w, h), r)
+		if e==nil{e=w.Sync()}
 		ce := w.Close()
 		r.Close()
 		if e != nil {
@@ -311,9 +358,12 @@ func installOneAddon(source, root string, spec addonSpec, completed *[]parkedAdd
 		if re := os.Rename(dest, stage); re != nil {
 			return fmt.Errorf("%v; не удалось убрать новую папку: %v; резервная копия: %s", e, re, backup)
 		}
-		return rollback(e)
+		// The failed verification might include a concurrent user change.
+		// Preserve the quarantined tree rather than deleting it recursively.
+		keepStage=true
+		return rollback(fmt.Errorf("%v; непроверенные новые файлы сохранены: %s",e,stage))
 	}
-	if backup!=""{*completed=append(*completed,parkedAddon{spec.name,backup,false})}
+	*completed=append(*completed,parkedAddon{name:spec.name,path:backup,dest:dest,files:spec.files})
 	return nil
 }
 

@@ -66,7 +66,7 @@ func TestReleasePageCacheAcrossProfilesAndEditions(t *testing.T){
 func TestPublishedArchiveOrigin(t *testing.T){
 	r:=[]Release{{Game:"g",Morph:"m",BaseURL:fixtureLink}}
 	for _,v:=range []struct{g,m,link,want string}{
-		{"g","m","","manual-zip"},{"g","m",fixtureLink,"website"},{"g","m","other","manual-link"},{"g","other",fixtureLink,"manual-link"},{"other","m",fixtureLink,"manual-link"},
+		{"g","m","","manual-zip"},{"g","m",fixtureLink,"website-link"},{"g","m","other","manual-link"},{"g","other",fixtureLink,"manual-link"},{"other","m",fixtureLink,"manual-link"},
 	}{
 		if got:=publishedArchiveOrigin(r,v.g,v.m,v.link);got!=v.want{t.Fatal(v,got)}
 	}
