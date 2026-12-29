@@ -1,25 +1,25 @@
 # Development roadmap
 
-## Baseline — 0.12
-- [x] Repository and README created.
-- [ ] Import the existing source and verify CI.
-- [ ] Keep existing user settings, archives and installation paths compatible.
+## Current baseline — 0.16.4 Beta
+- [x] Native Windows interface, separate game/edition profiles, installation/update management, artwork, diagnostics and item reference.
+- [x] Published beta with passing release CI and Windows smoke tests.
+- [x] Initial static stability/security review: [audit](docs/STABILITY_AUDIT_0.16.4.md).
+- Keep the accepted UI and current working features unchanged unless a reproducible defect requires a change.
 
-## 0.13 — Fluent Gaming
-- [ ] Main screen and Settings only; no duplicate installation page.
-- [ ] One contextual primary action: install, update, launch, repair or recheck.
-- [ ] Alternative MEGA and ZIP sources under an expandable menu; direct site reinstall remains available.
-- [ ] Distinguish no compatible release from network failure. Offer Discord releases when an update is pending.
-- [ ] Display the selected game's running state separately from installed iMorph compatibility.
-- [ ] Use neutral Russian status wording, labeled controls, crisp vector icons and adaptive layout; no blanket scaling.
-- [ ] Save window size and position; keep background work stopped after closure.
-- [ ] Use game-specific colors and only properly licensed or user-local game icons.
+## 0.17.x — Stability and security
+- [ ] Recoverable installation transactions and failure injection tests.
+- [ ] Cross-process coordination for launcher and installer operations.
+- [ ] Archive provenance and filesystem boundary hardening.
+- [ ] Bounded input handling and responsive UI during slow operations.
+- [ ] Runtime resource measurements and review of update trust.
 
-## Self-update
-- [ ] Build/test on GitHub Actions without publishing automatically.
-- [ ] Publish only launcher-owned artifacts through GitHub Releases.
-- [ ] Provision the Ed25519 trust anchor independently of the download. Never commit the private key.
-- [ ] Test invalid signatures, corrupted downloads, interrupted updates, same/older releases and successful restart in Windows.
+## Pre-RC — Russian / English localization
+- [ ] Language choice in setup and application Settings, shared persistent preference.
+- [ ] Complete translation of UI, dialogs, diagnostics and user-facing errors; stable language-independent internal identifiers.
+- [ ] Verify language persistence across restart and upgrade, text fit and both language variants in Windows smoke tests.
+- Language milestone may be released as a separate beta after core stability work; no version number is committed yet.
 
-## Release gate
-A version is not stable until installation, update, recovery, game selection and the Windows UI have been tested. Compatibility metadata does not guarantee operation in-game. No original iMorph binaries or credentials are distributed here.
+## 1.0 RC and stable
+- [ ] Meet the [release checklist](docs/RELEASE_CHECKLIST.md), document limitations and collect practical Windows/game feedback.
+- [ ] Review signing, update provenance and third-party asset rights.
+- [ ] Publish exact tested binaries and checksums; do not imply untested compatibility or zero FPS impact.

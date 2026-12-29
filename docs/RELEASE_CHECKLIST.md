@@ -18,6 +18,15 @@ Design and scope freeze begins with the 0.16.0 beta after the details dialog is 
 - Record memory and CPU in foreground idle, minimized state, during a check/download, and after repeated navigation over at least 30 minutes. Confirm no surviving launcher process after closing; inspect for growth and unexpected network activity.
 - Compare WoW frame times with launcher closed vs open/minimized under comparable conditions, without claiming FPS impact from a single Task Manager screenshot. Record the PC and measurement method.
 
+## Localization (Russian and English)
+- Treat localization as a separate pre-RC milestone after the high-priority stability fixes in [the audit](STABILITY_AUDIT_0.16.4.md).
+- Fresh setup offers Русский / English before installation. Suggest the Windows UI language when supported, otherwise English; allow explicit override.
+- Persist the selected language for the installed launcher. Preserve Russian for existing installations without an explicit preference, and never overwrite a stored language during self-update.
+- Add a Language / Язык setting to the application. Apply to the entire interface, including dialogs, statuses, errors, item guide, diagnostics and progress text. Prefer immediate changes without restart if safely supported.
+- Separate translation resources and stable internal status/error identifiers; never branch on translated display text. Keep version numbers, hashes, game/profile identifiers and paths language-neutral.
+- Verify both languages with the fixed window, keyboard navigation, supported DPI scales, persistence, first launch and upgrade. No mixed-language UI except external/system-provided text and proper names. No network translation, external language service or additional resident process.
+- Manual user acceptance: install with English, open Home and Settings, switch to Russian, restart and verify the preference persists. No real-game installation changes needed for this language check.
+
 ## 4. Release candidate
 - Resolve all reproducible critical/high-severity defects and any data loss or false readiness. Publish an RC only after automated tests pass and live tests actually performed are documented.
 - Collect feedback from a small group of voluntary testers on supported Windows systems. Include at least one real game patch/update cycle if feasible. Distinguish untested configurations from confirmed ones.
