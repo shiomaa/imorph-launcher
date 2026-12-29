@@ -1,5 +1,7 @@
 ## 0.16.2 — Embedded application icon
 
+- Compile icon resources with the standard GNU windres tool rather than hand-written COFF. Use DIB for 16–128 px and PNG for 256 px. Require independent native shell extraction before publication.
+
 - Embed the supplied purple icon in launcher and installer PE resources at seven sizes from 16 to 256 px. Use native large/small window icons and executable-backed shortcuts; no external ICO is needed after a clean install.
 - Build validates every linked icon frame in both executables. The 56 px source is scaled, not a higher-resolution original. No new runtime dependencies or background work.
 

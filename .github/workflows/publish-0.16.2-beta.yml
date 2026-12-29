@@ -13,8 +13,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: shiomaa/imorph-launcher
-      SOURCE_SHA: 8d0df0ab7be11a1872c81551e399e698ec3e6157
-      CI_RUN: '52574444454'
+      SOURCE_SHA: 6110735780742b7f01b7cae91c234b29f324c97d
+      CI_RUN: '52575576267'
     steps:
       - name: Require exact successful source build
         shell: bash
@@ -40,8 +40,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: shiomaa/imorph-launcher
-      SOURCE_SHA: 8d0df0ab7be11a1872c81551e399e698ec3e6157
-      CI_RUN: '52574444454'
+      SOURCE_SHA: 6110735780742b7f01b7cae91c234b29f324c97d
+      CI_RUN: '52575576267'
     steps:
       - name: Verify the exact successful build and download artifacts
         shell: bash
@@ -76,7 +76,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: shiomaa/imorph-launcher
-      CI_RUN: '52574444454'
+      CI_RUN: '52575576267'
     steps:
       - name: Download exact build
         shell: pwsh
@@ -97,15 +97,21 @@ jobs:
           using System;
           using System.Runtime.InteropServices;
           public static class IconSmoke {
-            [DllImport("shell32.dll", CharSet=CharSet.Unicode)]
-            public static extern uint ExtractIconEx(string file,int index,IntPtr[] large,IntPtr[] small,uint count);
+            [DllImport("shell32.dll", EntryPoint="ExtractIconExW", CharSet=CharSet.Unicode, SetLastError=true)]
+            public static extern uint Large(string file,int index,out IntPtr large,IntPtr small,uint count);
+            [DllImport("shell32.dll", EntryPoint="ExtractIconExW", CharSet=CharSet.Unicode, SetLastError=true)]
+            public static extern uint Small(string file,int index,IntPtr large,out IntPtr small,uint count);
             [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);
             public static bool HasIcons(string file) {
-              var large=new IntPtr[1];var small=new IntPtr[1];
-              uint n=ExtractIconEx(file,0,large,small,1);
-              bool ok=n==1&&large[0]!=IntPtr.Zero&&small[0]!=IntPtr.Zero;
-              if(large[0]!=IntPtr.Zero)DestroyIcon(large[0]);
-              if(small[0]!=IntPtr.Zero&&small[0]!=large[0])DestroyIcon(small[0]);
+              IntPtr large,small;
+              uint a=Large(file,0,out large,IntPtr.Zero,1);
+              int ea=Marshal.GetLastWin32Error();
+              uint b=Small(file,0,IntPtr.Zero,out small,1);
+              int eb=Marshal.GetLastWin32Error();
+              bool ok=a==1&&b==1&&large!=IntPtr.Zero&&small!=IntPtr.Zero;
+              Console.WriteLine("Shell extraction: large="+a+" handle="+large+" error="+ea+"; small="+b+" handle="+small+" error="+eb);
+              if(large!=IntPtr.Zero)DestroyIcon(large);
+              if(small!=IntPtr.Zero&&small!=large)DestroyIcon(small);
               return ok;
             }
           }
@@ -510,7 +516,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: shiomaa/imorph-launcher
-      CI_RUN: '52574444454'
+      CI_RUN: '52575576267'
     steps:
       - name: Download verified launcher
         shell: pwsh
