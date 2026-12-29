@@ -238,12 +238,12 @@ func showNativeDialog(s string, flags uintptr, choices []modalChoice, fields []m
 		naturalH=px(304)
 		choiceHeight+=px(60)
 	}
-	maxBody := max(px(48), workH-px(150)-titleH-choiceHeight)
+	maxBody := max(px(48), workH-px(175)-titleH-choiceHeight)
 	if modalStructured&&naturalH>maxBody{
 		modalStructured=false
 		choiceHeight-=px(60)
 		naturalH=max(px(44),measure(s,modalFont)+px(10))
-		maxBody=max(px(48),workH-px(150)-titleH-choiceHeight)
+		maxBody=max(px(48),workH-px(175)-titleH-choiceHeight)
 	}
 	bodyH := min(naturalH, maxBody)
 	height := margin + titleH + px(10) + bodyH + px(16) + choiceHeight + px(42) + margin

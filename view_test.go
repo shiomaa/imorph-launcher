@@ -184,3 +184,10 @@ func TestDetailsStatusMatrix(t *testing.T){
 		if got:=d.status();got.Title!=x.title||got.Tone!=x.tone{t.Fatal(x.name,got)}
 	}
 }
+
+func TestDetailsReadinessDoesNotHideDamagedFiles(t *testing.T){
+	d:=detailsSummary{Installed:"1.5.395",Count:4,AddonNeedsWork:true}
+	if label,tone:=d.readiness();label!="Нужно восстановление"||tone!="error"{t.Fatal(label,tone)}
+	d.Count=0
+	if label,tone:=d.readiness();label!="Нужна проверка"||tone!="wait"{t.Fatal(label,tone)}
+}

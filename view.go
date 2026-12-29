@@ -182,6 +182,8 @@ func(d detailsSummary) integrity()(string,string){
 func(d detailsSummary) readiness()(string,string){
 	switch{
 	case d.Installed=="":return "Не установлен","wait"
+	case d.Count==0:return "Нужна проверка","wait"
+	case !d.Valid:return "Нужно восстановление","error"
 	case d.AddonError:return "Ошибка подготовки","error"
 	case d.AddonNeedsWork:return "Нужна подготовка","update"
 	case d.Compatible&&d.Action!="found"&&d.SiteOK:return "Готов","ready"
