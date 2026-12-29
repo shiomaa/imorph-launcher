@@ -128,23 +128,31 @@ func releaseAllowed(r []Release, g, m, source string) bool {
 	return published(r, g, m) || source == "discord-manual"
 }
 
-// A session-local cache of successful publisher metadata, isolated by game
-// and edition. It never caches file integrity or the running game state.
+// All game and edition metadata comes from a single publisher page.
+// Cache the page once per session, not the local file or process checks.
+// Keep the existing five-minute freshness limit.
 const releaseCacheTTL = 5*time.Minute
-type releaseCacheKey struct { Profile, Edition string }
-type releaseCacheEntry struct { Releases []Release; CheckedAt time.Time }
-type releaseCache struct { mu sync.Mutex; entries map[releaseCacheKey]releaseCacheEntry }
-func(c *releaseCache) put(k releaseCacheKey,r []Release,now time.Time){
-	if len(r)==0{return}
-	c.mu.Lock();defer c.mu.Unlock()
-	if c.entries==nil{c.entries=make(map[releaseCacheKey]releaseCacheEntry)}
-	if old,ok:=c.entries[k];ok&&old.CheckedAt.After(now){return}
-	c.entries[k]=releaseCacheEntry{append([]Release(nil),r...),now}
+type releasePageCache struct{
+	mu sync.Mutex
+	page string
+	checkedAt time.Time
 }
-func(c *releaseCache) get(k releaseCacheKey,now time.Time)([]Release,time.Time,bool){
+func(c *releasePageCache)get(force bool,now func()time.Time,fetch func()(string,error))(string,time.Time,bool,error){
 	c.mu.Lock();defer c.mu.Unlock()
-	entry,ok:=c.entries[k]
-	age:=now.Sub(entry.CheckedAt)
-	if !ok||age<0||age>=releaseCacheTTL{return nil,time.Time{},false}
-	return append([]Release(nil),entry.Releases...),entry.CheckedAt,true
+	age:=now().Sub(c.checkedAt)
+	if !force&&c.page!=""&&age>=0&&age<releaseCacheTTL{return c.page,c.checkedAt,true,nil}
+	page,e:=fetch()
+	if e!=nil{return "",time.Time{},false,e}
+	// A successful HTTP response alone is not evidence of valid release metadata.
+	valid:=false
+	for _,p:=range gameProfiles{if _,e:=parseSiteFor(page,p.Site);e==nil{valid=true;break}}
+	if !valid{return "",time.Time{},false,errSiteFormat}
+	c.page,c.checkedAt=page,now()
+	return page,c.checkedAt,false,nil
+}
+func releasesFromPage(page string,profile gameProfile,edition string)([]Release,error){
+	r,e:=parseSiteFor(page,profile.Site)
+	if e!=nil{return nil,e}
+	for i:=range r{if !r[i].Outdated{r[i].BaseURL=siteEditionLink(page,profile.Site,edition,r[i].Game,r[i].Morph)}}
+	return r,nil
 }

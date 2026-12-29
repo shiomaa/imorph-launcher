@@ -41,23 +41,24 @@ func TestForeverCurrentAndHistory(t *testing.T){
 	if e!=nil||len(r)!=2||!hasGame(r,"1.60.1.71619")||bestRelease(r,"1.60.1.71619").Morph!="1.5.395"{t.Fatal(r,e)}
 }
 
-func TestReleaseCacheIndependentAndExpires(t *testing.T){
-	var c releaseCache
+func TestReleasePageCacheAcrossProfilesAndEditions(t *testing.T){
+	var c releasePageCache
 	now:=time.Now()
-	retail:=releaseCacheKey{"retail","Base"}
-	forever:=releaseCacheKey{"forever","Base"}
-	net:=releaseCacheKey{"retail","Net"}
-	r:=[]Release{{Game:"12.1.7.71586",Morph:"1.5.395"}}
-	c.put(retail,r,now)
-	c.put(forever,[]Release{{Game:"1.60.1.71619",Morph:"1.5.395"}},now)
-	c.put(retail,nil,now.Add(time.Second))
-	if v,at,ok:=c.get(retail,now.Add(time.Minute));!ok||v[0].Game!=r[0].Game||!at.Equal(now){t.Fatal(v,at,ok)}
-	if v,_,ok:=c.get(forever,now.Add(time.Minute));!ok||v[0].Game!="1.60.1.71619"{t.Fatal(v,ok)}
-	if _,_,ok:=c.get(net,now);ok{t.Fatal("edition leak")}
-	if _,_,ok:=c.get(retail,now.Add(releaseCacheTTL));ok{t.Fatal("expired entry")}
-	r[0].Game="changed"
-	v,_,_:=c.get(retail,now)
-	v[0].Game="mutated"
-	v,_,_=c.get(retail,now)
-	if v[0].Game!="12.1.7.71586"{t.Fatal(v)}
+	clock:=func()time.Time{return now}
+	n:=0
+	page:=`<h5>Retail</h5><p>WoW 12.1.7.71586 · iMorph v1.5.395</p><a href="`+fixtureLink+`">Base</a><a href="https://mega.nz/file/IJKLMNOP#EBAQEBAQEBALQDzHwpZH2hAREhMUFRYXA0k2zM6bSdU">Net</a><h5>Forever</h5><p>WoW 1.60.1.71619 · iMorph v1.5.396</p><a href="`+fixtureLink+`">Menu</a>`
+	fetch:=func()(string,error){n++;return page,nil}
+	for _,x:=range []struct{id,ed,game,link string}{{"retail","Base","12.1.7.71586",fixtureLink},{"retail","Net","12.1.7.71586","https://mega.nz/file/IJKLMNOP#EBAQEBAQEBALQDzHwpZH2hAREhMUFRYXA0k2zM6bSdU"},{"forever","Menu","1.60.1.71619",fixtureLink},{"retail","Base","12.1.7.71586",fixtureLink}}{
+		body,at,_,e:=c.get(false,clock,fetch)
+		p,_:=profileByID(x.id);r,re:=releasesFromPage(body,p,x.ed)
+		if e!=nil||re!=nil||!at.Equal(now)||len(r)!=1||r[0].Game!=x.game||r[0].BaseURL!=x.link{t.Fatal(x,r,e,re)}
+		r[0].Game="changed"
+	}
+	if n!=1{t.Fatal("duplicate HTTP fetch",n)}
+	now=now.Add(releaseCacheTTL)
+	if _,_,cached,e:=c.get(false,clock,fetch);e!=nil||cached||n!=2{t.Fatal("expiration",n,e)}
+	if _,_,cached,e:=c.get(true,clock,fetch);e!=nil||cached||n!=3{t.Fatal("force",n,e)}
+	if _,_,_,e:=c.get(true,clock,func()(string,error){return "<html>error</html>",nil});e==nil{t.Fatal("invalid page accepted")}
+	now=now.Add(releaseCacheTTL)
+	if body,_,_,e:=c.get(false,clock,func()(string,error){return "",errors.New("offline")});e==nil||body!=""{t.Fatal("expired cache used",e)}
 }

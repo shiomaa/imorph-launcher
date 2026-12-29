@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -147,7 +148,7 @@ func updateProfileUI() {
 		}
 	}
 	if hwnd != 0 {
-		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.15.5")
+		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.15.6")
 		user.NewProc("InvalidateRect").Call(hwnd,0,1)
 	}
 }
@@ -391,4 +392,43 @@ func windowsMegaProxy()(string,string){
 		return ""
 	}
 	return read(cfg.Proxy),read(cfg.Bypass)
+}
+
+// Read ProductVersion directly from the same Windows version resource that
+// PowerShell FileVersionInfo uses. No process launch, execution or game memory.
+func nativeProductVersion(path string)string{
+	p,e:=syscall.UTF16PtrFromString(path);if e!=nil{return ""}
+	dll:=syscall.NewLazyDLL("version.dll")
+	size,_,_:=dll.NewProc("GetFileVersionInfoSizeW").Call(uintptr(unsafe.Pointer(p)),0)
+	if size==0||size>4<<20{return ""}
+	buf:=make([]byte,int(size))
+	defer func(){runtime.KeepAlive(buf);runtime.KeepAlive(p)}()
+	ok,_,_:=dll.NewProc("GetFileVersionInfoW").Call(uintptr(unsafe.Pointer(p)),0,size,uintptr(unsafe.Pointer(&buf[0])))
+	if ok==0{return ""}
+	query:=dll.NewProc("VerQueryValueW")
+	get:=func(key string)(uintptr,uint32){
+		k,_:=syscall.UTF16PtrFromString(key)
+		var ptr uintptr;var n uint32
+		ok,_,_:=query.Call(uintptr(unsafe.Pointer(&buf[0])),uintptr(unsafe.Pointer(k)),uintptr(unsafe.Pointer(&ptr)),uintptr(unsafe.Pointer(&n)))
+		runtime.KeepAlive(k)
+		if ok==0||ptr==0||n==0{return 0,0}
+		return ptr,n
+	}
+	start:=uintptr(unsafe.Pointer(&buf[0]));end:=start+uintptr(len(buf))
+	inRange:=func(ptr,n uintptr)bool{return ptr>=start&&ptr<=end&&n<=end-ptr}
+	ptr,n:=get(`\VarFileInfo\Translation`)
+	if n==0||n%4!=0||!inRange(ptr,uintptr(n)){return ""}
+	langs:=unsafe.Slice((*uint16)(unsafe.Pointer(ptr)),int(n)/2)
+	found:=""
+	for i:=0;i+1<len(langs);i+=2{
+		key:=fmt.Sprintf(`\StringFileInfo\%04x%04x\ProductVersion`,langs[i],langs[i+1])
+		value,length:=get(key)
+		if length==0||length>32768||!inRange(value,uintptr(length)*2){continue}
+		s:=syscall.UTF16ToString(unsafe.Slice((*uint16)(unsafe.Pointer(value)),int(length)))
+		v:=gamePattern.FindString(s)
+		if v==""{continue}
+		if found!=""&&found!=v{return ""} // ambiguous translations: use old path
+		found=v
+	}
+	return found
 }

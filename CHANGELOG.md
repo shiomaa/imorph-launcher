@@ -1,3 +1,9 @@
+## 0.15.6 — Faster compatibility checks
+
+- Read the WoW ProductVersion through the native Windows version API, retaining PowerShell fallback for unavailable or ambiguous version strings. No executable launch or file hash caching.
+- Share a session-only five-minute cache of the official release page across all games and editions; parse each requested profile and edition independently. Avoid a duplicate request for the expanded edition. Force refresh still fetches the page; expired metadata is never accepted on a failed request.
+- Keep fresh SHA-256, addon, game process and archive compatibility checks. No extra idle timer or background service. Windows tests compare native version lookup with PowerShell.
+
 ## 0.15.5 — Edition reuse across game profiles
 
 - Extend direct reuse and upgrade labels from Retail to all six known profiles. A compatible Menu can satisfy Net/Base and Net can satisfy Base if the exact selected edition is not already verified and current.

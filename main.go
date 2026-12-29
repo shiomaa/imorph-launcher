@@ -50,46 +50,38 @@ var client = &http.Client{Timeout: 8 * time.Second}
 
 func latest() ([]Release, error) { return latestFor(activeProfile,activeEdition) }
 func latestFor(profile gameProfile,edition string) ([]Release,error) {
-	r,e:=fetchLatestFor(profile,edition)
-	if e==nil{siteCache.put(releaseCacheKey{profile.ID,edition},r,time.Now())}
+	r,_,_,e:=cachedLatestFor(profile,edition,true)
 	return r,e
 }
-var siteCache releaseCache
+var siteCache releasePageCache
 func cachedLatestFor(profile gameProfile,edition string,force bool)([]Release,time.Time,bool,error){
-	if !force{if r,at,ok:=siteCache.get(releaseCacheKey{profile.ID,edition},time.Now());ok{return r,at,true,nil}}
-	r,e:=latestFor(profile,edition)
-	return r,time.Now(),false,e
+	page,at,cached,e:=siteCache.get(force,time.Now,fetchReleasePage)
+	if e!=nil{return nil,at,cached,e}
+	r,e:=releasesFromPage(page,profile,edition)
+	return r,at,cached,e
 }
-func fetchLatestFor(profile gameProfile,edition string) ([]Release,error) {
+func fetchReleasePage() (string,error) {
 	req, e := http.NewRequest("GET", website, nil)
 	if e != nil {
-		return nil, e
+		return "", e
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) iMorphLocalChecker/0.12")
 	res, e := client.Do(req)
 	if e != nil {
-		return nil, fmt.Errorf("Сеть: %w", e)
+		return "", fmt.Errorf("Сеть: %w", e)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return nil, fmt.Errorf("HTTP %d", res.StatusCode)
+		return "", fmt.Errorf("HTTP %d", res.StatusCode)
 	}
 	if res.Request == nil || res.Request.URL.Scheme != "https" || (res.Request.URL.Hostname() != "www.imorph.dev" && res.Request.URL.Hostname() != "imorph.dev") {
-		return nil, errors.New("Неожиданный адрес сайта")
+		return "", errors.New("Неожиданный адрес сайта")
 	}
 	b, e := io.ReadAll(io.LimitReader(res.Body, 4<<20))
 	if e != nil {
-		return nil, fmt.Errorf("Чтение сайта: %w", e)
+		return "", fmt.Errorf("Чтение сайта: %w", e)
 	}
-	r, err := parseSiteFor(string(b), profile.Site)
-	if err == nil {
-		for i := range r {
-			if !r[i].Outdated {
-				r[i].BaseURL = siteEditionLink(string(b), profile.Site, edition, r[i].Game, r[i].Morph)
-			}
-		}
-	}
-	return r, err
+	return string(b),nil
 }
 func hashReader(r io.Reader) (string, error) {
 	h := sha256.New()
@@ -156,6 +148,8 @@ func wowVersionFor(path,id string) (string,error) {
 	if _, e := os.Stat(path); e != nil {
 		return "", e
 	}
+	if v:=nativeProductVersion(path);v!=""{return v,nil}
+	// Keep the previous ProductVersion lookup as a compatibility fallback.
 	esc := strings.ReplaceAll(path, "'", "''")
 	ctx,cancel:=context.WithTimeout(context.Background(),8*time.Second)
 	defer cancel()
@@ -723,7 +717,7 @@ func refreshMode(force bool) {
 				cd,cs,_:=profilePaths(base,profile,candidate)
 				c:=loadAt(cs)
 				if !reuseReleaseAllowed(g,c.Game,c.Morph,r)||checkManifest(cd,c.Files)!=nil||!hasExpandedAddon(c.Files){continue}
-				cr,ca,cc,ce:=cachedLatestFor(profile,candidate,force)
+				cr,ca,cc,ce:=cachedLatestFor(profile,candidate,false)
 				if ce==nil&&reuseEditionAllowed(profile.ID,edition,candidate,g,c.Game,c.Morph,r,cr,c.Files){
 					reuse=candidate
 					s,r,checkedAt,cached=c,cr,ca,cc
@@ -1872,7 +1866,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.15.5")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.15.6")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))
