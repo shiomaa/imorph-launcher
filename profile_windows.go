@@ -147,7 +147,7 @@ func updateProfileUI() {
 		}
 	}
 	if hwnd != 0 {
-		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.15.3")
+		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.15.4")
 		user.NewProc("InvalidateRect").Call(hwnd,0,1)
 	}
 }
@@ -373,4 +373,22 @@ func resetLauncherPrefs(){
 	applyArtworkMode()
 	refresh()
 	if e!=nil{message("Настройки восстановлены, но не удалось сбросить Discord: "+e.Error(),0x30)}
+}
+
+// Read current user's explicit Windows proxy settings; never change them.
+func init(){megaSystemProxy=windowsMegaProxy}
+type winProxyConfig struct{AutoDetect int32;AutoConfig,Proxy,Bypass uintptr}
+func windowsMegaProxy()(string,string){
+	var cfg winProxyConfig
+	ok,_,_:=syscall.NewLazyDLL("winhttp.dll").NewProc("WinHttpGetIEProxyConfigForCurrentUser").Call(uintptr(unsafe.Pointer(&cfg)))
+	free:=kernel.NewProc("GlobalFree")
+	for _,p:=range []uintptr{cfg.AutoConfig,cfg.Proxy,cfg.Bypass}{if p!=0{defer free.Call(p)}}
+	if ok==0||cfg.Proxy==0||cfg.AutoConfig!=0{return "",""}
+	read:=func(p uintptr)string{
+		if p==0{return ""}
+		var out []uint16
+		for i:=uintptr(0);i<32768;i++{v:=*(*uint16)(unsafe.Pointer(p+i*2));if v==0{return syscall.UTF16ToString(out)};out=append(out,v)}
+		return ""
+	}
+	return read(cfg.Proxy),read(cfg.Bypass)
 }

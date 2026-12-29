@@ -1,3 +1,9 @@
+## 0.15.4 — MEGA connectivity diagnostics
+
+- Honor the current user's manual Windows proxy configuration for MEGA when no explicit proxy environment variables are set. No system changes or PAC/WPAD support.
+- Retry temporary failures up to three total attempts, rechecking metadata and downloading a fresh archive with existing integrity verification. No quota, certificate, or unsafe redirect bypass.
+- Report the failing stage, safe host, network category, proxy usage when available, and system error code without exposing transfer URLs or proxy credentials. Offer retry, browser or ZIP fallback.
+
 ## 0.15.3 — Disabled primary button clarity
 
 - Give the disabled primary action a distinct neutral gray fill and more legible text/icon instead of blending into the card. Enabled actions, other disabled controls, launch checks and polling are unchanged.

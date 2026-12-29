@@ -13,10 +13,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"path"
+	"syscall"
 	"regexp"
 	"strings"
 	"time"
@@ -58,13 +61,101 @@ func megaURLAllowed(u *url.URL) bool {
 	h := strings.ToLower(u.Hostname())
 	return h == "mega.nz" || h == "mega.co.nz" || strings.HasSuffix(h, ".mega.nz") || strings.HasSuffix(h, ".mega.co.nz")
 }
+var errMegaRedirect=errors.New("Небезопасный адрес перенаправления MEGA")
+var megaSystemProxy=func()(string,string){return "",""}
+
+// Respect explicit process proxy configuration first. Otherwise, use a
+// configured Windows manual proxy for this downloader only (no PAC/WPAD).
 func megaHTTP() *http.Client {
-	return &http.Client{Timeout: 5 * time.Minute, CheckRedirect: func(r *http.Request, via []*http.Request) error {
-		if len(via) > 3 || !megaURLAllowed(r.URL) {
-			return errors.New("Небезопасный адрес перенаправления MEGA")
-		}
+	t:=http.DefaultTransport.(*http.Transport).Clone()
+	explicit:=false
+	for _,key:=range []string{"HTTPS_PROXY","https_proxy","HTTP_PROXY","http_proxy","NO_PROXY","no_proxy"}{if os.Getenv(key)!=""{explicit=true;break}}
+	if !explicit{
+		proxy,bypass:=megaSystemProxy()
+		if proxy!=""{t.Proxy=func(r *http.Request)(*url.URL,error){return manualMegaProxy(proxy,bypass,r.URL)}}
+	}
+	return &http.Client{Transport:t,Timeout:5*time.Minute, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		if len(via) > 3 || !megaURLAllowed(r.URL) {return errMegaRedirect}
 		return nil
 	}}
+}
+var errMegaProxy=errors.New("Неподдерживаемая настройка прокси Windows")
+func manualMegaProxy(config,bypass string,target *url.URL)(*url.URL,error){
+	host:=strings.ToLower(target.Hostname())
+	for _,rule:=range strings.FieldsFunc(strings.ToLower(bypass),func(r rune)bool{return r==';'||r==','||r==' '||r=='\t'}){
+		if rule=="<local>"&&!strings.Contains(host,"."){return nil,nil}
+		if match,_:=path.Match(rule,host);match{return nil,nil}
+		if match,_:=path.Match(rule,strings.ToLower(target.Host));match{return nil,nil}
+	}
+	selected,common:="",""
+	for _,part:=range strings.FieldsFunc(config,func(r rune)bool{return r==';'||r==' '||r=='\t'}){
+		k,v,ok:=strings.Cut(part,"=")
+		if !ok{common=part;continue}
+		if strings.EqualFold(k,target.Scheme){selected=v}
+	}
+	if selected==""{selected=common}
+	if selected==""{return nil,nil}
+	if !strings.Contains(selected,"://"){selected="http://"+selected}
+	u,e:=url.Parse(selected)
+	if e!=nil||u.Hostname()==""||u.User!=nil||u.Path!=""||u.RawQuery!=""||u.Fragment!=""{return nil,errMegaProxy}
+	switch u.Scheme{case "http","https","socks5","socks5h":return u,nil}
+	return nil,errMegaProxy
+}
+
+type megaTransferError struct{message string;retry bool}
+func(e *megaTransferError)Error()string{return e.message}
+func megaHTTPError(stage string,status int)error{
+	label:=fmt.Sprintf("%s: HTTP %d",stage,status)
+	switch status{case 407:label+=" · прокси требует авторизацию";case 429,509:label+=" · ограничение загрузки MEGA"}
+	return &megaTransferError{label,status==408||status==500||status==502||status==503||status==504}
+}
+func megaAPIError(code int)error{
+	label:=fmt.Sprintf("MEGA: файл недоступен (код %d)",code)
+	if code == -17 {label="MEGA: превышен лимит загрузки (код -17)"}
+	return &megaTransferError{label,code == -3||code == -4||code == -18}
+}
+// Do not expose the original URL (temporary download tokens) or proxy secrets.
+func megaNetworkError(stage string,req *http.Request,c *http.Client,e error)error{
+	reason,retry:="сетевая ошибка",true
+	var dns *net.DNSError;var ne net.Error;var errno syscall.Errno
+	detail:=strings.ToLower(e.Error())
+	switch{
+	case errors.Is(e,context.Canceled):reason,retry="отменено",false
+	case errors.Is(e,errMegaRedirect):reason,retry="неразрешённое перенаправление MEGA",false
+	case errors.Is(e,errMegaProxy):reason,retry="неподдерживаемая настройка прокси Windows",false
+	case errors.Is(e,context.DeadlineExceeded):reason="истекло время ожидания"
+	case errors.As(e,&dns):reason="ошибка DNS"
+	case strings.Contains(detail,"407")||strings.Contains(detail,"proxy authentication"):reason,retry="прокси требует авторизацию",false
+	case strings.Contains(detail,"x509:")||strings.Contains(detail,"certificate"):reason,retry="ошибка сертификата TLS",false
+	case errors.As(e,&ne)&&ne.Timeout():reason="истекло время ожидания"
+	case strings.Contains(detail,"tls:"):reason,retry="ошибка соединения TLS",false
+	case strings.Contains(detail,"proxyconnect"):reason="не удалось подключиться к прокси"
+	case errors.Is(e,io.EOF)||errors.Is(e,io.ErrUnexpectedEOF):reason="соединение прервано"
+	case strings.Contains(detail,"refused"):reason="в соединении отказано"
+	case strings.Contains(detail,"reset")||strings.Contains(detail,"forcibly closed"):reason="соединение сброшено"
+	}
+	if errors.As(e,&errno){reason+=fmt.Sprintf(" (системный код %d)",uint64(errno))}
+	route:=""
+	if req!=nil{
+		stage+=" · "+req.URL.Hostname()
+		if c!=nil{if t,ok:=c.Transport.(*http.Transport);ok{
+			if t.Proxy==nil{route=" · без HTTP-прокси"}else if p,pe:=t.Proxy(req);pe==nil{if p!=nil{route=" · через прокси"}else{route=" · без HTTP-прокси"}}
+		}}
+	}
+	return &megaTransferError{stage+": "+reason+route,retry}
+}
+func retryMega(ctx context.Context,delay time.Duration,attempt func()(string,error),onRetry func(int))(string,error){
+	for i:=1;i<=3;i++{
+		if e:=ctx.Err();e!=nil{return "",e}
+		p,e:=attempt()
+		if e==nil{return p,nil}
+		var transient *megaTransferError
+		if i==3||!errors.As(e,&transient)||!transient.retry{return "",e}
+		if onRetry!=nil{onRetry(i+1)}
+		timer:=time.NewTimer(delay*time.Duration(i))
+		select{case <-ctx.Done():timer.Stop();return "",ctx.Err();case <-timer.C:}
+	}
+	return "",errors.New("Загрузка не завершена")
 }
 func megaCipher(key []byte) (cipher.Block, error) {
 	if len(key) != 32 {
@@ -118,7 +209,7 @@ func decryptMega(r io.Reader, w io.Writer, size int64, key []byte, progress func
 		}
 		b := buf[:int(n)]
 		if _, e = io.ReadFull(r, b); e != nil {
-			return errors.New("Загрузка MEGA прервана")
+			return megaNetworkError("Чтение архива MEGA",nil,nil,e)
 		}
 		ctr.XORKeyStream(b, b)
 		var mac [16]byte
@@ -179,15 +270,15 @@ func getMegaMeta(ctx context.Context, c *http.Client, id string) (megaMeta, erro
 	req.Header.Set("Content-Type", "application/json")
 	res, e := c.Do(req)
 	if e != nil {
-		return m, errors.New("Не удалось подключиться к MEGA")
+		return m, megaNetworkError("Запрос метаданных MEGA",req,c,e)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return m, fmt.Errorf("MEGA: HTTP %d", res.StatusCode)
+		return m, megaHTTPError("Метаданные MEGA",res.StatusCode)
 	}
 	b, e := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if e != nil {
-		return m, e
+		return m, megaNetworkError("Чтение метаданных MEGA",req,c,e)
 	}
 	var a []json.RawMessage
 	if json.Unmarshal(b, &a) != nil || len(a) != 1 {
@@ -195,9 +286,10 @@ func getMegaMeta(ctx context.Context, c *http.Client, id string) (megaMeta, erro
 	}
 	var code int
 	if json.Unmarshal(a[0], &code) == nil {
-		return m, fmt.Errorf("MEGA: файл недоступен (код %d)", code)
+		return m, megaAPIError(code)
 	}
-	if json.Unmarshal(a[0], &m) != nil || m.E != 0 || m.G == "" || m.S <= 0 || m.S > maxMegaSize {
+	if e:=json.Unmarshal(a[0],&m);e==nil&&m.E!=0{return m,megaAPIError(m.E)}
+	if json.Unmarshal(a[0], &m) != nil || m.G == "" || m.S <= 0 || m.S > maxMegaSize {
 		return m, errors.New("MEGA: файл недоступен, лимит или неверные метаданные")
 	}
 	return m, nil
@@ -235,11 +327,11 @@ func downloadMegaEdition(ctx context.Context, c *http.Client, raw, dir, game, mo
 	}
 	res, e := c.Do(req)
 	if e != nil {
-		return "", errors.New("Не удалось скачать архив MEGA")
+		return "", megaNetworkError("Скачивание архива MEGA",req,c,e)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return "", fmt.Errorf("MEGA: загрузка HTTP %d (возможен лимит)", res.StatusCode)
+		return "", megaHTTPError("Скачивание архива MEGA",res.StatusCode)
 	}
 	if res.ContentLength >= 0 && res.ContentLength != m.S {
 		return "", errors.New("Размер архива MEGA не совпадает")

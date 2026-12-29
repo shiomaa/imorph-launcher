@@ -522,7 +522,8 @@ var cancelDownload context.CancelFunc
 
 type downloadResult struct {
 	path, dir string
-	err       error
+	err error
+	link, game, morph, product, edition string
 }
 
 var downloadResults = make(chan downloadResult, 1)
@@ -1122,16 +1123,21 @@ func startDownload(link, g, m string) {
 	invalidate(statusLabel)
 	enable.Call(launchBtn, 1)
 	window := hwnd
+	product,edition:=activeProfile.ID,activeEdition
 	go func() {
 		defer cancel()
+		bounded,stop:=context.WithTimeout(ctx,5*time.Minute);defer stop()
+		client:=megaHTTP();defer client.CloseIdleConnections()
 		lastProgress := -1
-		path, err := downloadMegaEdition(ctx, megaHTTP(), link, dir, g, m, activeEdition, func(p int) {
-			if p > lastProgress {
-				lastProgress = p
-				user.NewProc("PostMessageW").Call(window, 0x8001, uintptr(p), 0)
-			}
+		path, err := retryMega(bounded,time.Second,func()(string,error){
+			return downloadMegaEdition(bounded,client,link,dir,g,m,edition,func(p int){
+				if p>lastProgress{lastProgress=p;user.NewProc("PostMessageW").Call(window,0x8001,uintptr(p),0)}
+			})
+		},func(attempt int){
+			lastProgress=-1
+			user.NewProc("PostMessageW").Call(window,0x8016,uintptr(attempt),0)
 		})
-		downloadResults <- downloadResult{path, dir, err}
+		downloadResults <- downloadResult{path:path,dir:dir,err:err,link:link,game:g,morph:m,product:product,edition:edition}
 		user.NewProc("PostMessageW").Call(window, 0x8002, 0, 0)
 	}()
 }
@@ -1505,6 +1511,13 @@ func wnd(h, m, w, l uintptr) uintptr {
 	case 0x8015:
 		if launcherPhase=="download"{launcherPercent=0;launcherTween=progressTween{};setButton(selfUpdateBtn,"Повторное скачивание · 0% · Отмена");textSet(launcherUpdateStatus,"Соединение прервалось · повторная попытка")}
 		return 0
+	case 0x8016:
+		if downloading&&!downloadCancelled{
+			downloadPercent=0;downloadTween=progressTween{}
+			textSet(foundLabel,fmt.Sprintf("Временная ошибка сети · попытка %d из 3.",w))
+			setButton(launchBtn,"Отменить загрузку · 0%")
+		}
+		return 0
 	case 0x8014:
 		launcherProgress(int(w))
 		return 0
@@ -1546,8 +1559,21 @@ func wnd(h, m, w, l uintptr) uintptr {
 			return 0
 		}
 		if result.err != nil {
-			refresh()
-			message("Не удалось скачать обновление.\r\n\r\n"+result.err.Error()+"\r\nМожно установить ZIP вручную.", 0x30)
+			textSet(statusLabel,"Загрузка не завершена")
+			textSet(foundLabel,"Установленные файлы не изменены.")
+			setButton(launchBtn,"Скачивание не завершено")
+			enable.Call(launchBtn,0)
+			c,ok:=showStyledMessage("Ошибка скачивания\r\n\r\n"+result.err.Error(),0x30,
+				modalChoice{261,"Повторить попытку","Скачать тот же архив ещё раз.","refresh"},
+				modalChoice{262,"Открыть MEGA","Скачать архив в браузере.","link"},
+				modalChoice{263,"Из ZIP-архива","Установить уже скачанный файл.","archive"})
+			if ok&&c==261&&result.product==activeProfile.ID&&result.edition==activeEdition&&!launcherBusy{
+				startDownload(result.link,result.game,result.morph)
+			}else{
+				if ok&&c==262{browseURL(result.link)}
+				if ok&&c==263{useZip("")}
+				refresh()
+			}
 		} else {
 			textSet(statusLabel, "Архив скачан")
 			textSet(foundLabel, "Проверяем совместимость перед установкой.")
@@ -1846,7 +1872,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.15.3")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.15.4")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))

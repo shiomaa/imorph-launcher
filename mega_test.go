@@ -190,3 +190,52 @@ func TestEditionLinksDoNotMix(t *testing.T){
 		if got:=siteEditionLink(card,"Retail",ed,fixtureGame,fixtureMorph);got!=links[ed]{t.Fatal(ed,got)}
 	}
 }
+
+func TestMegaManualProxy(t *testing.T){
+	for _,x:=range []struct{cfg,bypass,want string}{
+		{"127.0.0.1:8080","","http://127.0.0.1:8080"},
+		{"http=127.0.0.1:80;https=127.0.0.1:10809","","http://127.0.0.1:10809"},
+		{"127.0.0.1:8080","*.mega.co.nz",""},
+		{"http=127.0.0.1:80","",""},
+		{"https=socks5://127.0.0.1:1080","","socks5://127.0.0.1:1080"},
+	}{
+		req,_:=http.NewRequest("GET","https://g.api.mega.co.nz/cs",nil)
+		p,e:=manualMegaProxy(x.cfg,x.bypass,req.URL)
+		got:="";if p!=nil{got=p.String()}
+		if e!=nil||got!=x.want{t.Fatal(x,got,e)}
+	}
+	req,_:=http.NewRequest("GET","https://g.api.mega.co.nz/cs",nil)
+	if _,e:=manualMegaProxy("ftp://proxy.example","",req.URL);e==nil{t.Fatal("unsupported proxy accepted")}
+}
+func TestMegaRetryAndDiagnostic(t *testing.T){
+	ctx:=context.Background()
+	for _,x:=range []struct{status,wantCalls int}{{503,3},{509,1},{429,1},{403,1}}{
+		n:=0
+		_,e:=retryMega(ctx,0,func()(string,error){n++;return "",megaHTTPError("test",x.status)},nil)
+		if e==nil||n!=x.wantCalls{t.Fatal(x,n,e)}
+	}
+	n:=0
+	got,e:=retryMega(ctx,0,func()(string,error){n++;if n==1{return "",megaHTTPError("test",503)};return "archive",nil},nil)
+	if got!="archive"||e!=nil||n!=2{t.Fatal(got,e,n)}
+	req,_:=http.NewRequest("GET","https://g.api.mega.co.nz/SECRET?token=SECRET",nil)
+	e=megaNetworkError("test",req,nil,fmt.Errorf("connection reset SECRET"))
+	if !strings.Contains(e.Error(),"соединение сброшено")||strings.Contains(e.Error(),"SECRET"){t.Fatal(e)}
+	n=0
+	cancelCtx,cancel:=context.WithCancel(ctx)
+	_,e=retryMega(cancelCtx,0,func()(string,error){n++;cancel();return "",megaHTTPError("test",503)},nil)
+	if e==nil||n!=1{t.Fatal(n,e)}
+}
+func TestMegaRetryFreshArchive(t *testing.T){
+	enc:=encryptedFixture(t)
+	dir:=t.TempDir()
+	n:=0
+	c:=&http.Client{Transport:testTransport(func(r *http.Request)(*http.Response,error){
+		if r.Method=="POST"{v:=fmt.Sprintf(`[{"g":"https://download.userstorage.mega.co.nz/file","s":%d,"at":"%s"}]`,len(enc),fixtureAttr);return &http.Response{StatusCode:200,Body:io.NopCloser(strings.NewReader(v)),Header:make(http.Header)},nil}
+		n++
+		data:=enc;if n==1{data=enc[:200000]}
+		return &http.Response{StatusCode:200,ContentLength:int64(len(enc)),Body:io.NopCloser(bytes.NewReader(data)),Header:make(http.Header)},nil
+	})}
+	p,e:=retryMega(context.Background(),0,func()(string,error){return downloadMega(context.Background(),c,fixtureLink,dir,fixtureGame,fixtureMorph,nil)},nil)
+	files,_:=os.ReadDir(dir)
+	if e!=nil||n!=2||len(files)!=1||!strings.HasSuffix(p,fixtureName){t.Fatal(n,p,e,files)}
+}
