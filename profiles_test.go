@@ -132,3 +132,8 @@ func TestReuseReleaseRequiresCurrentPublishedBuild(t *testing.T){
 	if reuseReleaseAllowed(g,g,"1.5.395",append(r,Release{Game:g,Morph:"1.5.396"})){t.Fatal("obsolete edition reused")}
 	if reuseReleaseAllowed(g,g,"1.5.395",[]Release{{Game:g,Morph:"1.5.395",Outdated:true}}){t.Fatal("outdated edition reused")}
 }
+
+func TestExpandedAddonIdentity(t *testing.T){
+	if !hasExpandedAddon(map[string]string{"iMorphNet/iMorphNet.toc":"fixture"}){t.Fatal("Net addon missing")}
+	if hasExpandedAddon(map[string]string{"iMorph/iMorph.toc":"fixture"})||hasExpandedAddon(nil)||hasExpandedAddon(map[string]string{"iMorphNet/iMorphNet.toc":"fixture","iMorph/iMorph.toc":"fixture"}){t.Fatal("ambiguous addon accepted")}
+}

@@ -480,8 +480,9 @@ func replaceFiles(stage string, next State, action string) (string, error) {
 	}
 	return backup, nil
 }
-func writeAudit(action string, s State, backup string) error {
-	f, e := os.OpenFile(auditPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+func writeAudit(action string,s State,backup string)error{return writeAuditAt(auditPath,action,s,backup)}
+func writeAuditAt(path,action string,s State,backup string)error{
+	f, e := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
 	if e != nil {
 		return e
 	}
@@ -669,8 +670,8 @@ type refreshResult struct {
 var refreshing, refreshAgain, refreshAgainForce bool
 var refreshResults = make(chan refreshResult,1)
 var reinstallLink,reinstallGame,reinstallMorph string
-var reuseEdition, exactEditionKey string
-func currentEditionKey()string{return activeProfile.ID+"/"+activeEdition}
+var reuseEdition string
+func effectiveEdition()string{if reuseEdition!=""{return reuseEdition};return activeEdition}
 func refresh(){refreshMode(false)}
 func refreshMode(force bool) {
 	if downloading || launcherBusy {return}
@@ -705,7 +706,6 @@ func refreshMode(force bool) {
 	if already{return}
 	window:=hwnd
 	profile,edition,game,dir,state:=activeProfile,activeEdition,gamePath,install,statePath
-	exact:=exactEditionKey==currentEditionKey()
 	go func(){
 		s:=loadAt(state)
 		g,e:=wowVersionFor(game,profile.ID)
@@ -718,15 +718,18 @@ func refreshMode(force bool) {
 		archive:=findZipFor(g,s,f=="SHA-256 совпадают",edition)
 		reuse,lower:="",""
 		if g!=""&&e==nil&&!allowedWithHashes(s,g,r,f=="SHA-256 совпадают"){
-			if !exact{
-				for _,candidate:=range expandedEditions(profile.ID,edition){
-					cd,cs,_:=profilePaths(base,profile,candidate)
-					c:=loadAt(cs)
-					// Require current, published version and verified local files;
-					// never reuse an unregistered or manually inferred edition.
-					if !reuseReleaseAllowed(g,c.Game,c.Morph,r)||checkManifest(cd,c.Files)!=nil{continue}
-					cr,_,_,ce:=cachedLatestFor(profile,candidate,false)
-					if ce==nil&&reuseReleaseAllowed(g,c.Game,c.Morph,cr){reuse=candidate;break}
+			for _,candidate:=range expandedEditions(profile.ID,edition){
+				cd,cs,_:=profilePaths(base,profile,candidate)
+				c:=loadAt(cs)
+				if !reuseReleaseAllowed(g,c.Game,c.Morph,r)||checkManifest(cd,c.Files)!=nil||!hasExpandedAddon(c.Files){continue}
+				cr,ca,cc,ce:=cachedLatestFor(profile,candidate,force)
+				if ce==nil&&reuseReleaseAllowed(g,c.Game,c.Morph,cr){
+					reuse=candidate
+					s,r,checkedAt,cached=c,cr,ca,cc
+					f="SHA-256 совпадают"
+					at,am,ae=addonStatus(game,c.Files)
+					archive=""
+					break
 				}
 			}
 			for _,candidate:=range lowerEditions(profile.ID,edition){
@@ -744,6 +747,8 @@ func finishRefresh(){
 	refreshing=false
 	if refreshAgain {force:=refreshAgainForce;refreshAgain,refreshAgainForce=false,false;refreshMode(force);return}
 	s,g,r,e:=result.s,result.g,result.r,result.err
+	reuseEdition=result.reuse
+	effectiveDir,_,_:=profilePaths(base,activeProfile,effectiveEdition())
 	displayGame := g
 	if displayGame == "" {
 		displayGame = "не определена"
@@ -786,7 +791,8 @@ func finishRefresh(){
 	if addonErr != nil {
 		addonText = addonErr.Error()
 	}
-	lastDetails += "\r\nАддон: " + addonText + "\r\nПапка: " + install
+	if reuseEdition!=""{lastDetails+="\r\nИспользуемый вариант: "+reuseEdition}
+	lastDetails += "\r\nАддон: " + addonText + "\r\nПапка: " + effectiveDir
 	if e!=nil{lastDetails+="\r\nПричина проверки: "+e.Error()}
 	if g!=""&&e==nil{lastDetails+="\r\nСайт проверен: "+result.checkedAt.Local().Format("15:04:05");if result.cached{lastDetails+=" (сохранённый результат)"}}
 	textSet(info,lastDetails+"\r\nФон: "+artworkStatus(activeProfile.ID))
@@ -827,9 +833,10 @@ func finishRefresh(){
 	if e!=nil&&g!=""&&v.Action=="refresh"{
 		v.Body="Сайт: "+siteErrorLabel(e)+". Доступна повторная проверка или установка из файла."
 	}
-	if result.reuse!=""&&exactEditionKey!=currentEditionKey(){
-		reuseEdition=result.reuse
-		v=View{"Доступен установленный "+reuseEdition,"Можно использовать сохранённый вариант или установить именно "+activeEdition+".","Выбрать вариант","reuse","update",false,false,true}
+	if reuseEdition!=""{
+		v=reusedEditionView(v,reuseEdition,activeEdition)
+		// The website/manual installation target remains the selected edition.
+		reinstallLink,reinstallGame,reinstallMorph="","",""
 	}else if result.lower!=""&&v.Action=="download"{
 		v.Title="Переход на "+activeEdition
 		v.Body="Установлен "+result.lower+". Совместимый архив "+activeEdition+" будет проверен."
@@ -853,6 +860,7 @@ func finishRefresh(){
 	setButton(launchBtn, v.Button)
 	enable.Call(launchBtn, 1)
 	local:=localMorphState(g,s.Game,s.Morph,validFiles,canLaunch)
+	if reuseEdition!=""{local=reuseEdition+" · "+strings.ToLower(local)}
 	textSet(morphStatusLabel,local)
 	morphValueColor=rgb(245,194,104)
 	if canLaunch {morphValueColor=rgb(99,220,163)} else if local=="Не установлен" {morphValueColor=rgb(125,181,250)} else if local=="Файлы не проверены" {morphValueColor=rgb(248,112,127)}
@@ -1203,9 +1211,10 @@ func installAddonAfterUpdate() {
 	}
 	message("iMorph обновлён. Аддон не требовал обновления или отсутствовал в архиве.", 0x40)
 }
-func installAddonOnly() {
-	s, g, r, _ := verify()
-	if !allowed(s, g, r) {
+func installAddonOnly(){installAddonFor(activeEdition)}
+func installAddonFor(ed string) {
+	s,dir,err:=checkedEdition(ed)
+	if err!=nil {
 		message("Сначала проверь версию iMorph.", 0x30)
 		refresh()
 		return
@@ -1213,9 +1222,10 @@ func installAddonOnly() {
 	if message("Установить или обновить аддон iMorph из проверенных файлов? Старая папка будет сохранена в Interface\\iMorphLauncherBackups. Другие аддоны и WTF не изменятся.", 0x24) != 6 {
 		return
 	}
-	names, e := syncActiveAddon(s.Files)
-	if len(names) > 0 {
-		_ = writeAudit("Обновление аддонов: "+strings.Join(names, ", "), s, "")
+	names,e:=syncActiveAddonAt(dir,s.Files)
+	if len(names)>0{
+		_,_,audit:=profilePaths(base,activeProfile,ed)
+		_ = writeAuditAt(audit,"Обновление аддонов: "+strings.Join(names,", "),s,"")
 	}
 	refresh()
 	if e != nil {
@@ -1362,14 +1372,24 @@ func chooseWow() {
 	}
 	refresh()
 }
-func launchChecked() {
-	// Recheck local build, file hashes, addon and process on every launch.
-	// Only recent successful site metadata for this exact profile is reused.
-	s:=load()
+func checkedEdition(ed string)(State,string,error){
+	dir,path,_:=profilePaths(base,activeProfile,ed)
+	s:=loadAt(path)
 	g,e:=wowVersion()
-	var r []Release
-	if e==nil{r,_,_,e=cachedLatestFor(activeProfile,activeEdition,false)}
-	if !allowed(s, g, r) {
+	if e!=nil{return s,dir,e}
+	r,_,_,e:=cachedLatestFor(activeProfile,ed,false)
+	if ed!=activeEdition{
+		if e!=nil||!reuseReleaseAllowed(g,s.Game,s.Morph,r)||!hasExpandedAddon(s.Files){return s,dir,errors.New("Совместимость расширенного варианта не подтверждена")}
+		selected,_,_,se:=cachedLatestFor(activeProfile,activeEdition,false)
+		if se!=nil||!reuseReleaseAllowed(g,s.Game,s.Morph,selected){return s,dir,errors.New("Совместимость выбранного варианта не подтверждена")}
+	}
+	if !allowedWithHashes(s,g,r,checkManifest(dir,s.Files)==nil){return s,dir,errors.New("Версия или файлы не подтверждены")}
+	return s,dir,nil
+}
+func launchChecked() {
+	// Recheck the actual edition, not the selected download target.
+	s,dir,e:=checkedEdition(effectiveEdition())
+	if e!=nil {
 		message("Запуск недоступен: не удалось подтвердить совместимость. Проверь обновления.", 0x10)
 		refresh()
 		return
@@ -1383,8 +1403,8 @@ func launchChecked() {
 		message(err.Error(), 0x30)
 		return
 	}
-	c := exec.Command(filepath.Join(install, "RuniMorph.exe"))
-	c.Dir = install
+	c := exec.Command(filepath.Join(dir, "RuniMorph.exe"))
+	c.Dir = dir
 	if e = c.Start(); e != nil {
 		message(e.Error(), 0x10)
 		return
@@ -1405,12 +1425,10 @@ func primary() {
 		return
 	}
 	switch currentAction {
-	case "reuse":
-		showReuseChoice()
 	case "launch":
 		launchChecked()
 	case "addon":
-		installAddonOnly()
+		installAddonFor(effectiveEdition())
 	case "details":
 		toggleDetails()
 	case "refresh":
@@ -1816,7 +1834,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.15.0")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.15.1")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))
@@ -1998,20 +2016,9 @@ func tickProgressAnimation(){
 	if !active{user.NewProc("KillTimer").Call(hwnd,44)}
 }
 
-func showReuseChoice(){
-	if downloading||refreshing||launcherBusy||reuseEdition==""{return}
-	ed:=reuseEdition
-	c,ok:=showStyledMessage("Вариант iMorph\r\n\r\n"+ed+" уже установлен. Можно использовать его без повторной загрузки или установить именно "+activeEdition+".",0x40,
-		modalChoice{251,"Использовать "+ed,"Переключиться на сохранённый вариант и проверить аддон.","check"},
-		modalChoice{252,"Установить именно "+activeEdition,"Сохранить выбранный вариант без замены на другой.","download"})
-	if !ok{return}
-	switch c{
-	case 251:chooseEdition(ed)
-	case 252:exactEditionKey=currentEditionKey();refresh()
-	}
-}
 
-func syncActiveAddon(files map[string]string)([]string,error){
+func syncActiveAddon(files map[string]string)([]string,error){return syncActiveAddonAt(install,files)}
+func syncActiveAddonAt(dir string,files map[string]string)([]string,error){
 	specs,e:=addonSpecs(files)
 	if e!=nil||len(specs)==0{return nil,e}
 	root,e:=retailAddonRoot(gamePath);if e!=nil{return nil,e}
@@ -2020,5 +2027,5 @@ func syncActiveAddon(files map[string]string)([]string,error){
 		paths,ok:=runningGamePaths()
 		if !ok||len(paths)>0{return nil,errors.New("Для смены варианта аддона необходимо закрыть все клиенты WoW. Прежняя папка будет сохранена.")}
 	}
-	return syncAddons(install,gamePath,files)
+	return syncAddons(dir,gamePath,files)
 }

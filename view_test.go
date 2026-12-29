@@ -111,3 +111,12 @@ func TestUpdateSummary(t *testing.T){
 		{"wow","","",false,false,"Сборка не определена"},
 	}{if got,_:=updateSummary(x.action,x.game,x.morph,x.ok,x.has);got!=x.want{t.Fatal(x,got)}}
 }
+
+func TestReusedEditionView(t *testing.T){
+	v:=reusedEditionView(View{Action:"launch",Tone:"ready"},"Menu","Base")
+	if v.Action!="launch"||v.Button!="Запустить Menu"||v.Tone!="ready"{t.Fatal(v)}
+	v=reusedEditionView(View{Action:"addon",Tone:"update"},"Net","Base")
+	if v.Action!="addon"||v.Button!="Подготовить аддон Net"{t.Fatal(v)}
+	v=reusedEditionView(View{Action:"details",Tone:"error"},"Menu","Base")
+	if v.Action!="details"||v.Tone!="error"{t.Fatal(v)}
+}

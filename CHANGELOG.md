@@ -1,3 +1,8 @@
+## 0.15.1 — Direct reuse of installed editions
+
+- Remove the intermediate reuse/downgrade dialog. When a selected Retail edition is unavailable locally and a compatible expanded edition is already verified, show its actual name on the home screen and launch it directly after independent checks. If its addon needs preparation, show that action instead. The selected edition remains the exact target of manual ZIP/MEGA installation.
+- Keep per-edition cached installations and preserve existing addon safety and backup checks. No change to other products. Real game compatibility and performance remain unverified.
+
 ## 0.15.0 — Edition transition preview
 
 - Offer reuse of a verified, current, locally installed expanded Retail edition, with explicit confirmation and an exact-edition option. Other products retain exact selection. Downloads still use the chosen complete archive; no binary mixing.

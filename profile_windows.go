@@ -112,7 +112,6 @@ func changeProfile(p gameProfile, ed string) {
 	if downloading || (p.ID == activeProfile.ID && ed == activeEdition) {
 		return
 	}
-	exactEditionKey=""
 	prefs.Product = p.ID
 	prefs.Editions[p.ID] = ed
 	if e := persistPrefs(); e != nil {
@@ -148,7 +147,7 @@ func updateProfileUI() {
 		}
 	}
 	if hwnd != 0 {
-		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.15.0")
+		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.15.1")
 		user.NewProc("InvalidateRect").Call(hwnd,0,1)
 	}
 }

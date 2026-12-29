@@ -103,3 +103,8 @@ func lowerEditions(product, selected string) []string {
 func reuseReleaseAllowed(game, registeredGame, morph string, releases []Release) bool {
 	return game!=""&&game==registeredGame&&morph!=""&&published(releases,game,morph)&&releaseAllowed(releases,game,morph,"website")
 }
+
+func hasExpandedAddon(files map[string]string)bool{
+	specs,e:=addonSpecs(files)
+	return e==nil&&len(specs)==1&&strings.EqualFold(specs[0].name,"iMorphNet")
+}

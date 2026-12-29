@@ -65,7 +65,6 @@ func updateSummary(action,game,morph string,siteOK,siteHasGame bool)(string,stri
 	if !siteOK{return "Не удалось проверить","wait"}
 	switch action{
 	case "launch":return "Не требуется","ready"
-	case "reuse":return "Можно без загрузки","ready"
 	case "addon":return "Требуется обновить аддон","update"
 	case "register","details":return "Требуется проверка файлов","wait"
 	case "found":return "Найден локальный архив","update"
@@ -74,4 +73,16 @@ func updateSummary(action,game,morph string,siteOK,siteHasGame bool)(string,stri
 	}
 	if !siteHasGame{return "Ожидается новая версия","wait"}
 	return "Не подтверждено","wait"
+}
+
+func reusedEditionView(v View, installed, selected string) View {
+	switch v.Action {
+	case "launch":
+		v.Button="Запустить "+installed
+		v.Body=installed+" уже установлен. Повторная загрузка "+selected+" не требуется."
+	case "addon":
+		v.Button="Подготовить аддон "+installed
+		v.Body=installed+" уже установлен. Требуется подготовить его аддон."
+	}
+	return v
 }
