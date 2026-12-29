@@ -2,6 +2,7 @@
 No external image packages or runtime dependencies are required.
 """
 import os
+import hashlib
 from pathlib import Path
 import struct
 import subprocess
@@ -13,6 +14,9 @@ def pack(fmt, *values):
     return struct.pack('<' + fmt, *values)
 
 def make_resources(root, temp):
+    source = root / 'assets/imorph_icon.jpg'
+    if hashlib.sha256(source.read_bytes()).hexdigest() != '3b4d11764bbd802f1b46c942d029118460b5691c5c71d08853865f6ba635efb7':
+        raise RuntimeError('Icon source does not match the supplied JPEG')
     env = dict(os.environ, GO111MODULE='off')
     env.pop('GOOS', None)
     env.pop('GOARCH', None)
