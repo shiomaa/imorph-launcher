@@ -1745,6 +1745,12 @@ func wnd(h, m, w, l uintptr) uintptr {
 				fill = rgb(34, 34, 48)
 				fg = rgb(116, 116, 137)
 				edge = rgb(47, 47, 63)
+				if d.Hwnd == launchBtn {
+					// Keep the primary action visibly present, even while disabled.
+					fill = rgb(52, 52, 66)
+					fg = rgb(153, 153, 171)
+					edge = rgb(66, 66, 82)
+				}
 			} else if d.State&1 != 0 {
 				fill = rgb((fill&255)*4/5, ((fill>>8)&255)*4/5, ((fill>>16)&255)*4/5)
 			}
@@ -1840,7 +1846,7 @@ func main() {
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.15.2")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.15.3")
 	iconPath, _ := syscall.UTF16PtrFromString(base + `\Icons\iMorph.ico`)
 	icon, _, _ := user.NewProc("LoadImageW").Call(0, uintptr(unsafe.Pointer(iconPath)), 1, 0, 0, 0x10|0x40)
 	backgroundBrush = brush(rgb(24, 24, 36))

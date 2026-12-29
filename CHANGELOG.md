@@ -1,3 +1,7 @@
+## 0.15.3 — Disabled primary button clarity
+
+- Give the disabled primary action a distinct neutral gray fill and more legible text/icon instead of blending into the card. Enabled actions, other disabled controls, launch checks and polling are unchanged.
+
 ## 0.15.2 — Loaded status
 
 - Disable the launch button when the OS reports iMorph.dll loaded in the single selected WoW process. Refresh the indicator using the existing foreground status timer and check again before starting the runner. No new background service or memory scanning. Unknown inspection state is displayed separately; non-enumerable modules cannot be detected.
