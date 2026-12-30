@@ -103,23 +103,23 @@ func profilePaths(base string,p gameProfile,edition string)(install,state,audit 
 func migrationDirectory(path string)error{
 	st,e:=os.Lstat(path)
 	if e!=nil{return e}
-	if !st.IsDir()||st.Mode()&os.ModeSymlink!=0{return fmt.Errorf("необычная папка: %s",path)}
+	if !st.IsDir()||st.Mode()&os.ModeSymlink!=0{return fmt.Errorf(diagnosticText("необычная папка: %s"),path)}
 	return nil
 }
 func migrationFileCopy(src,dst string)error{
 	st,e:=os.Lstat(src)
 	if e!=nil{return e}
-	if !st.Mode().IsRegular(){return fmt.Errorf("необычный файл: %s",src)}
+	if !st.Mode().IsRegular(){return fmt.Errorf(diagnosticText("необычный файл: %s"),src)}
 	in,e:=os.Open(src);if e!=nil{return e};defer in.Close()
 	out,e:=os.OpenFile(dst,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600);if e!=nil{return e}
 	hash:=sha256.New()
 	n,e:=io.Copy(io.MultiWriter(out,hash),in)
 	if e==nil{e=out.Sync()}
 	ce:=out.Close();if e==nil{e=ce};if e!=nil{return e}
-	if n!=st.Size(){return fmt.Errorf("размер файла изменился: %s",src)}
+	if n!=st.Size(){return fmt.Errorf(diagnosticText("размер файла изменился: %s"),src)}
 	check,e:=os.Open(dst);if e!=nil{return e};defer check.Close()
 	h:=sha256.New();if _,e=io.Copy(h,check);e!=nil{return e}
-	if string(h.Sum(nil))!=string(hash.Sum(nil)){return fmt.Errorf("ошибка проверки копии: %s",src)}
+	if string(h.Sum(nil))!=string(hash.Sum(nil)){return fmt.Errorf(diagnosticText("ошибка проверки копии: %s"),src)}
 	return nil
 }
 func migrationTreeCopy(src,dst string)error{
@@ -151,19 +151,19 @@ func migrateRetailBase(base string,gameClosed bool)(string,error){
 	}
 	if _,e:=os.Lstat(dest);!os.IsNotExist(e){
 		if e!=nil{return "",e}
-		return "Старая папка сохранена: новый профиль уже существует.",nil
+		return diagnosticText("Старая папка сохранена: новый профиль уже существует."),nil
 	}
-	if !gameClosed{return "Перенос старого Base отложен до запуска лаунчера при закрытом WoW.",nil}
+	if !gameClosed{return diagnosticText("Перенос старого Base отложен до запуска лаунчера при закрытом WoW."),nil}
 	if e:=migrationDirectory(oldInstall);e!=nil{return "",e}
 	st,e:=os.Lstat(oldState)
-	if e!=nil||!st.Mode().IsRegular(){return "Старая установка сохранена без переноса: нет проверяемой регистрации.",nil}
-	if st.Size()>4<<20{return "",fmt.Errorf("слишком большой файл регистрации")}
+	if e!=nil||!st.Mode().IsRegular(){return diagnosticText("Старая установка сохранена без переноса: нет проверяемой регистрации."),nil}
+	if st.Size()>4<<20{return "",fmt.Errorf("%s", diagnosticText("слишком большой файл регистрации"))}
 	raw,e:=os.ReadFile(oldState);if e!=nil{return "",e}
 	var m struct{Game,Morph string;Files map[string]string}
 	if e=json.Unmarshal(raw,&m);e!=nil||m.Game==""||m.Morph==""{
-		return "Старая установка сохранена без переноса: регистрация не подтверждена.",nil
+		return diagnosticText("Старая установка сохранена без переноса: регистрация не подтверждена."),nil
 	}
-	if e=checkManifest(oldInstall,m.Files);e!=nil{return "Старая установка сохранена без переноса: файлы не прошли проверку.",nil}
+	if e=checkManifest(oldInstall,m.Files);e!=nil{return diagnosticText("Старая установка сохранена без переноса: файлы не прошли проверку."),nil}
 	if e=migrationDirectory(base);e!=nil{return "",e}
 	for _,dir:=range []string{filepath.Join(base,"Profiles"),filepath.Dir(dest),filepath.Join(base,"Backup")}{
 		if e=os.Mkdir(dir,0755);e!=nil&&!os.IsExist(e){return "",e}
@@ -174,14 +174,14 @@ func migrateRetailBase(base string,gameClosed bool)(string,error){
 	newInstall,newState,newAudit:=pathsInProfile(stage)
 	if e=migrationTreeCopy(oldInstall,newInstall);e!=nil{return "",e}
 	if e=migrationFileCopy(oldState,newState);e!=nil{return "",e}
-	if current,e:=os.ReadFile(newState);e!=nil||string(current)!=string(raw){return "",fmt.Errorf("регистрация изменилась во время переноса")}
+	if current,e:=os.ReadFile(newState);e!=nil||string(current)!=string(raw){return "",fmt.Errorf("%s", diagnosticText("регистрация изменилась во время переноса"))}
 	auditExists:=false
 	if _,e=os.Lstat(oldAudit);e==nil{
 		auditExists=true
 		if e=migrationFileCopy(oldAudit,newAudit);e!=nil{return "",e}
 	}else if !os.IsNotExist(e){return "",e}
 	if e=checkManifest(newInstall,m.Files);e!=nil{return "",e}
-	if _,e=os.Lstat(dest);!os.IsNotExist(e){return "",fmt.Errorf("целевой профиль уже существует")}
+	if _,e=os.Lstat(dest);!os.IsNotExist(e){return "",fmt.Errorf("%s", diagnosticText("целевой профиль уже существует"))}
 	// Reserve a unique recovery directory before committing the new profile.
 	backup,e:=os.MkdirTemp(filepath.Join(base,"Backup"),"retail-base-legacy-");if e!=nil{return "",e}
 	if e=os.Rename(stage,dest);e!=nil{_ = os.Remove(backup);return "",e}
@@ -190,10 +190,31 @@ func migrateRetailBase(base string,gameClosed bool)(string,error){
 	remaining:=[]string{oldInstall,oldState};if auditExists{remaining=append(remaining,oldAudit)}
 	for _,src:=range remaining{
 		if e=os.Rename(src,filepath.Join(backup,filepath.Base(src)));e!=nil{
-			return "Base перенесён. Часть исходных файлов осталась на прежнем месте; копия: "+backup,e
+			return diagnosticText("Base перенесён. Часть исходных файлов осталась на прежнем месте; копия: ")+backup,e
 		}
 	}
-	return "Base перенесён. Исходные файлы сохранены: "+backup,nil
+	return diagnosticText("Base перенесён. Исходные файлы сохранены: ")+backup,nil
+}
+
+type profilePreferences struct {
+	Product         string
+	Editions, Paths map[string]string
+	DisableArtwork  bool
+	ArtworkMode     string
+	ArtworkIgnored  map[string]bool
+	KeepOpen        *bool
+}
+
+func readProfilePreferences(path string) (profilePreferences, error) {
+	b, exists, err := readOrdinaryFile(path, maxStateBytes)
+	if err != nil || !exists {
+		return profilePreferences{}, err
+	}
+	var prefs profilePreferences
+	if err := json.Unmarshal(b, &prefs); err != nil {
+		return profilePreferences{}, err
+	}
+	return prefs, nil
 }
 
 type editionInfo struct { Name, Description, Usage string }

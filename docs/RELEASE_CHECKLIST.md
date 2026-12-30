@@ -1,5 +1,7 @@
 # Road to 1.0
 
+See [0.17.0 Beta release validation](RELEASE_VALIDATION_0.17.0.md) for the local candidate and the remaining public update check.
+
 Design and scope freeze begins with the 0.16.0 beta after the details dialog is accepted on a real PC. Changes after that should address reproducible defects, reliability, safety, documentation or accessibility; no new cosmetic features unless needed to fix a problem.
 
 ## 1. Baseline acceptance

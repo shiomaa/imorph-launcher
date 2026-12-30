@@ -47,7 +47,7 @@ type gameRunView struct { Label, Title string; Ready bool }
 func classifyGamePaths(paths []string, selected string, verified bool) gameRunView {
 	if !verified { return gameRunView{"Не удалось определить","Не удалось определить клиент",false} }
 	if len(paths)==0 { return gameRunView{"Не запущен","Ожидание запуска игры",false} }
-	if len(paths)>1 { return gameRunView{fmt.Sprintf("Запущено: %d",len(paths)),"Запущено несколько клиентов",false} }
+	if len(paths)>1 { return gameRunView{fmt.Sprintf(launcherText("Запущено: %d"),len(paths)),"Запущено несколько клиентов",false} }
 	if selected=="" || !strings.EqualFold(filepath.Clean(paths[0]),filepath.Clean(selected)) { return gameRunView{"Не запущен · другой клиент","Выбранный клиент не запущен",false} }
 	return gameRunView{"Запущен","Готов к запуску",true}
 }
@@ -78,10 +78,10 @@ func updateSummary(action,game,morph string,siteOK,siteHasGame bool)(string,stri
 func reusedEditionView(v View, installed, selected string) View {
 	switch v.Action {
 	case "launch":
-		v.Button="Запустить "+installed
-		v.Body=installed+" уже установлен. Повторная загрузка "+selected+" не требуется."
+		v.Button=fmt.Sprintf(localized("Запустить %s", "Launch %s"), installed)
+		v.Body=fmt.Sprintf(localized("%s уже установлен. Повторная загрузка %s не требуется.", "%s is already installed. No need to download %s again."), installed, selected)
 	case "addon":
-		v.Body=installed+" уже установлен. Все необходимые файлы скачаны."
+		v.Body=fmt.Sprintf(localized("%s уже установлен. Все необходимые файлы скачаны.", "%s is already installed. All required files have been downloaded."), installed)
 	}
 	return v
 }
@@ -140,7 +140,7 @@ type detailStatus struct{Title,Body,Tone,Icon string}
 func(d detailsSummary) status()detailStatus{
 	switch{
 	case d.Build=="":
-		return detailStatus{"Игра не найдена","Сборка выбранного WoW не определена.","wait","info"}
+		return detailStatus{"Игра не найдена",launcherText("Сборка выбранного WoW не определена."),"wait","info"}
 	case d.Installed=="":
 		body:="iMorph ещё не установлен."
 		if !d.SiteOK{body="Не удалось проверить наличие версии на сайте."}
@@ -170,13 +170,13 @@ func(d detailsSummary) status()detailStatus{
 	}
 }
 func(d detailsSummary) variant()string{
-	if d.Effective!=""&&d.Effective!=d.Selected{return d.Effective+" (выбран "+d.Selected+")"}
+	if d.Effective!=""&&d.Effective!=d.Selected{return fmt.Sprintf(localized("%s (выбран %s)", "%s (%s selected)"),d.Effective,d.Selected)}
 	return detailValue(d.Selected)
 }
 func detailValue(s string)string{if s==""{return "Не определено"};return s}
 func(d detailsSummary) integrity()(string,string){
 	if d.Count==0{return "Нет данных","wait"}
-	if d.Valid{return fmt.Sprintf("Проверено %d из %d",d.Count,d.Count),"ready"}
+	if d.Valid{return fmt.Sprintf(launcherText("Проверено %d из %d"),d.Count,d.Count),"ready"}
 	return "Проверка не пройдена","error"
 }
 func(d detailsSummary) readiness()(string,string){
@@ -198,17 +198,17 @@ func(d detailsSummary) text()string{
 	prep,_:=d.readiness()
 	installed:=d.Installed;if installed==""{installed="Не установлен"}
 	return strings.Join([]string{
-		status.Title,status.Body,"",
+		launcherText(status.Title),launcherText(status.Body),"",
 		"World of Warcraft",
-		"Версия игры: "+detailValue(d.Game),
-		"Сборка: "+detailValue(d.Build),"",
+		launcherText("Версия игры")+": "+launcherText(detailValue(d.Game)),
+		launcherText("Сборка")+": "+launcherText(detailValue(d.Build)),"",
 		"iMorph · "+d.variant(),
-		"Установленная версия: "+installed,
-		"Доступная версия: "+detailValue(d.Latest),
-		"Целостность файлов: "+files,
-		"Состояние iMorph: "+prep,"",
-		"Источник обновлений: imorph.dev",
-		"Последняя проверка: "+detailValue(d.Checked),
+		launcherText("Установленная версия")+": "+launcherText(installed),
+		launcherText("Доступная версия")+": "+launcherText(detailValue(d.Latest)),
+		launcherText("Целостность файлов")+": "+launcherText(files),
+		launcherText("Состояние iMorph")+": "+launcherText(prep),"",
+		launcherText("Источник обновлений")+": imorph.dev",
+		launcherText("Последняя проверка")+": "+launcherText(detailValue(d.Checked)),
 	},"\r\n")
 }
 func detailsReleaseLabel(game string,releases []Release,siteOK bool)string{

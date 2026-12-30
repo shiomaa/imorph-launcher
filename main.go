@@ -61,20 +61,20 @@ func fetchReleasePage() (string,error) {
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) iMorphLocalChecker/0.12")
 	res, e := client.Do(req)
 	if e != nil {
-		return "", fmt.Errorf("Сеть: %w", e)
+		return "", fmt.Errorf(launcherText("Сеть: %w"), e)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
 		return "", fmt.Errorf("HTTP %d", res.StatusCode)
 	}
 	if res.Request == nil || res.Request.URL.Scheme != "https" || (res.Request.URL.Hostname() != "www.imorph.dev" && res.Request.URL.Hostname() != "imorph.dev") {
-		return "", errors.New("Неожиданный адрес сайта")
+		return "", errors.New(launcherText("Неожиданный адрес сайта"))
 	}
 	b, e := io.ReadAll(io.LimitReader(res.Body, (4<<20)+1))
 	if e != nil {
-		return "", fmt.Errorf("Чтение сайта: %w", e)
+		return "", fmt.Errorf(launcherText("Чтение сайта: %w"), e)
 	}
-	if len(b)>4<<20{return "",errors.New("Ответ сайта слишком большой")}
+	if len(b)>4<<20{return "",errors.New(launcherText("Ответ сайта слишком большой"))}
 	return string(b),nil
 }
 func hashReader(r io.Reader) (string, error) {
@@ -103,7 +103,7 @@ func cmdHidden(name string, args ...string) *exec.Cmd {
 func wowVersion() (string, error) {return wowVersionFor(gamePath,activeProfile.ID)}
 func wowVersionFor(path,id string) (string,error) {
 	if p, ok := profileForPath(path); !ok || p.ID != id {
-		return "", errors.New("Выбран файл другой версии игры")
+		return "", errors.New(launcherText("Выбран файл другой версии игры"))
 	}
 	if _, e := os.Stat(path); e != nil {
 		return "", e
@@ -121,7 +121,7 @@ func wowVersionFor(path,id string) (string,error) {
 	}
 	v := gamePattern.FindString(string(b))
 	if v == "" {
-		return "", errors.New("Версия WoW не найдена")
+		return "", errors.New(launcherText("Версия WoW не найдена"))
 	}
 	return v, nil
 }
@@ -168,14 +168,14 @@ func zipHash(f *zip.File) (string, error) {
 func packageOpen(name string) (*Package, error) {
 	m, ok := archiveDetails(filepath.Base(name))
 	if !ok {
-		return nil, errors.New("Нужен исходный ZIP iMorph с номером сборки в названии.")
+		return nil, errors.New(launcherText("Нужен исходный ZIP iMorph с номером сборки в названии."))
 	}
 	if m.Edition != activeEdition {
-		return nil, fmt.Errorf("Архив %s, а выбран вариант %s. Выбери нужный вариант в настройках.", m.Edition, activeEdition)
+		return nil, fmt.Errorf(launcherText("Архив %s, а выбран вариант %s. Выбери нужный вариант в настройках."), m.Edition, activeEdition)
 	}
 	st,e:=os.Lstat(name)
 	if e!=nil{return nil,e}
-	if !st.Mode().IsRegular()||st.Size()<=0||st.Size()>maxMegaSize{return nil,errors.New("Недопустимый размер или тип ZIP")}
+	if !st.Mode().IsRegular()||st.Size()<=0||st.Size()>maxMegaSize{return nil,errors.New(launcherText("Недопустимый размер или тип ZIP"))}
 	z, e := zip.OpenReader(name)
 	if e != nil {
 		return nil, e
@@ -188,30 +188,30 @@ func packageOpen(name string) (*Package, error) {
 	for _, f := range z.File {
 		n := strings.ReplaceAll(f.Name, "\\", "/")
 		if f.UncompressedSize64 > 128<<20 || total+f.UncompressedSize64 > 256<<20 {
-			return fail(errors.New("Архив слишком большой"))
+			return fail(errors.New(launcherText("Архив слишком большой")))
 		}
 		total += f.UncompressedSize64
 		if strings.EqualFold(filepath.Base(n), "iMorph.dll") {
 			if d != nil {
-				return fail(errors.New("Несколько DLL в архиве"))
+				return fail(errors.New(launcherText("Несколько DLL в архиве")))
 			}
 			d = f
 		}
 		if strings.EqualFold(filepath.Base(n), "RuniMorph.exe") {
 			if x != nil {
-				return fail(errors.New("Несколько EXE в архиве"))
+				return fail(errors.New(launcherText("Несколько EXE в архиве")))
 			}
 			x = f
 		}
 	}
 	if d == nil || x == nil {
-		return fail(errors.New("Не найдены iMorph.dll и RuniMorph.exe"))
+		return fail(errors.New(launcherText("Не найдены iMorph.dll и RuniMorph.exe")))
 	}
 	dn := strings.ReplaceAll(d.Name, "\\", "/")
 	xn := strings.ReplaceAll(x.Name, "\\", "/")
 	p.Prefix = strings.TrimSuffix(dn, filepath.Base(dn))
 	if p.Prefix != strings.TrimSuffix(xn, filepath.Base(xn)) {
-		return fail(errors.New("Файлы находятся в разных папках архива"))
+		return fail(errors.New(launcherText("Файлы находятся в разных папках архива")))
 	}
 	p.Files = map[string]string{}
 	seen := map[string]bool{}
@@ -225,14 +225,14 @@ func packageOpen(name string) (*Package, error) {
 			continue
 		}
 		if !safeRel(n) || seen[strings.ToLower(n)] {
-			return fail(errors.New("Недопустимый или повторяющийся путь в ZIP: " + n))
+			return fail(errors.New(launcherText("Недопустимый или повторяющийся путь в ZIP: ") + n))
 		}
 		seen[strings.ToLower(n)] = true
 		if f.FileInfo().IsDir() {
 			continue
 		}
 		if !f.Mode().IsRegular() {
-			return fail(errors.New("Неподдерживаемый тип файла в ZIP"))
+			return fail(errors.New(launcherText("Неподдерживаемый тип файла в ZIP")))
 		}
 		sum, err := zipHash(f)
 		if err != nil {
@@ -247,7 +247,7 @@ func packageOpen(name string) (*Package, error) {
 		}
 	}
 	if p.DLL == "" || p.EXE == "" {
-		return fail(errors.New("Основные файлы не в корне пакета"))
+		return fail(errors.New(launcherText("Основные файлы не в корне пакета")))
 	}
 
 	return p, nil
@@ -273,16 +273,16 @@ func (p *Package) extract(dest string) error {
 		parts := strings.Split(n, "/")
 		for _, part := range parts {
 			if part == "" || part == "." || part == ".." || strings.ContainsAny(part, `:<>"|?*`) || strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
-				return errors.New("Недопустимый путь в архиве")
+				return errors.New(launcherText("Недопустимый путь в архиве"))
 			}
 			stem := strings.ToUpper(strings.Split(part, ".")[0])
 			if stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" || regexp.MustCompile(`^(COM|LPT)[1-9]$`).MatchString(stem) {
-				return errors.New("Недопустимое имя файла")
+				return errors.New(launcherText("Недопустимое имя файла"))
 			}
 		}
 		key := strings.ToLower(n)
 		if seen[key] {
-			return errors.New("Повторяющийся путь в архиве")
+			return errors.New(launcherText("Повторяющийся путь в архиве"))
 		}
 		seen[key] = true
 		target := filepath.Join(dest, filepath.FromSlash(n))
@@ -293,7 +293,7 @@ func (p *Package) extract(dest string) error {
 			continue
 		}
 		if !f.Mode().IsRegular() {
-			return errors.New("Неподдерживаемый тип файла в архиве")
+			return errors.New(launcherText("Неподдерживаемый тип файла в архиве"))
 		}
 		if e := os.MkdirAll(filepath.Dir(target), 0755); e != nil {
 			return e
@@ -346,9 +346,9 @@ func updateGuard() error {
 		h, e := syscall.CreateFile(p, syscall.GENERIC_READ, 0, nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
 		if e != nil {
 			if errors.Is(e, syscall.Errno(32)) || errors.Is(e, syscall.Errno(33)) {
-				return errors.New("Файлы iMorph заняты. Закрой использующую их программу и повтори установку")
+				return errors.New(launcherText("Файлы iMorph заняты. Закрой использующую их программу и повтори установку"))
 			}
-			return fmt.Errorf("Не удалось проверить доступ к %s: %w", name, e)
+			return fmt.Errorf(launcherText("Не удалось проверить доступ к %s: %w"), name, e)
 		}
 		if e = syscall.CloseHandle(h); e != nil {
 			return e
@@ -366,11 +366,11 @@ func update(p *Package) (string, error) {
 		return "", e
 	}
 	if e = checkManifest(stage, p.Files); e != nil {
-		return "", fmt.Errorf("Ошибка проверки распаковки: %w", e)
+		return "", fmt.Errorf(launcherText("Ошибка проверки распаковки: %w"), e)
 	}
 	// Stage and verify the archive before touching the current installation.
 	if g, err := wowVersion(); err != nil || g != p.Game {
-		return "", errors.New("Версия WoW изменилась или недоступна. Проверь обновления ещё раз")
+		return "", errors.New(launcherText("Версия WoW изменилась или недоступна. Проверь обновления ещё раз"))
 	}
 	return replaceFiles(stage, p.state(), "Установка")
 }
@@ -380,16 +380,17 @@ func replaceFiles(stage string, next State, action string) (string, error) {
 	if e := checkManifest(stage, next.Files); e != nil { return "", e }
 	if e := updateGuard(); e != nil { return "", e }
 	backupRoot := filepath.Join(base, "Backup")
-	if e:=ordinaryDirectory(backupRoot,true);e!=nil{return "",e}
-	if e:=os.MkdirAll(backupRoot,0755);e!=nil{return "",e}
-	if e:=ordinaryDirectory(backupRoot,false);e!=nil{return "",e}
-	if e:=ordinaryDirectory(filepath.Dir(install),true);e!=nil{return "",e}
-	if e:=os.MkdirAll(filepath.Dir(install),0755);e!=nil{return "",e}
+	if e := ensureOrdinaryDirectory(backupRoot); e != nil {
+		return "", e
+	}
+	if e := ensureOrdinaryDirectory(filepath.Dir(install)); e != nil {
+		return "", e
+	}
 	backup := filepath.Join(backupRoot, "iMorph-"+activeProfile.ID+"-"+strings.ToLower(activeEdition)+"-"+time.Now().Format("20060102-150405.000000"))
 	pending,e:=beginExternal(base,install,statePath,backup,activeProfile,activeEdition,next)
 	if e!=nil{return "",e}
 	abort:=func(cause error)(string,error){
-		if ce:=clearExternal(base);ce!=nil{return backup,fmt.Errorf("%v; журнал сохранён: %v",cause,ce)}
+		if ce:=clearExternal(base);ce!=nil{return backup,fmt.Errorf(launcherText("%v; журнал сохранён: %v"),cause,ce)}
 		return "",cause
 	}
 	oldExists:=false
@@ -408,21 +409,21 @@ func replaceFiles(stage string, next State, action string) (string, error) {
 	}
 	rollback:=func(cause error)(string,error){
 		if oldExists {
-			if re:=os.Rename(backup,install);re!=nil{return backup,fmt.Errorf("%v; не удалось вернуть прежние файлы: %v",cause,re)}
+			if re:=os.Rename(backup,install);re!=nil{return backup,fmt.Errorf(launcherText("%v; не удалось вернуть прежние файлы: %v"),cause,re)}
 			_ = os.Remove(backup+".json")
 		}
 		return abort(cause)
 	}
 	if e=os.Rename(stage,install);e!=nil{return rollback(e)}
 	e=checkManifest(install,next.Files)
-	if e==nil{e=atomicStateFile(statePath,pending.NewState)}
+	if e==nil{e=atomicDataFile(statePath,pending.NewState)}
 	if e!=nil{
-		if re:=os.Rename(install,stage);re!=nil{return backup,fmt.Errorf("%v; не удалось убрать новые файлы: %v",e,re)}
+		if re:=os.Rename(install,stage);re!=nil{return backup,fmt.Errorf(launcherText("%v; не удалось убрать новые файлы: %v"),e,re)}
 		return rollback(e)
 	}
-	if e=clearExternal(base);e!=nil{return backup,fmt.Errorf("Файлы установлены, но журнал не завершён: %w",e)}
+	if e=clearExternal(base);e!=nil{return backup,fmt.Errorf(launcherText("Файлы установлены, но журнал не завершён: %w"),e)}
 	if !oldExists{backup=""}
-	if e=writeAudit(action,next,backup);e!=nil{message("Файлы установлены и проверены, но не удалось записать журнал: "+e.Error(),0x30)}
+	if e=writeAudit(action,next,backup);e!=nil{message(launcherText("Файлы установлены и проверены, но не удалось записать журнал: ")+e.Error(),0x30)}
 	return backup,nil
 }
 func writeAudit(action string,s State,backup string)error{return writeAuditAt(auditPath,action,s,backup)}
@@ -558,12 +559,12 @@ func ptr(s string) uintptr { p, _ := syscall.UTF16PtrFromString(s); return uintp
 
 // Calls consuming strings keep their UTF16 buffers alive for the duration of the call.
 func textSet(h uintptr, s string) {
-	p, _ := syscall.UTF16PtrFromString(s)
+	p, _ := syscall.UTF16PtrFromString(launcherLines(s))
 	setText.Call(h, uintptr(unsafe.Pointer(p)))
 	runtime.KeepAlive(p)
 }
 func systemMessage(s string, flags uintptr) uintptr {
-	p, _ := syscall.UTF16PtrFromString(s)
+	p, _ := syscall.UTF16PtrFromString(launcherLines(s))
 	title, _ := syscall.UTF16PtrFromString("iMorph Launcher")
 	v, _, _ := msgBox.Call(hwnd, uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(title)), flags)
 	runtime.KeepAlive(p)
@@ -578,7 +579,11 @@ func message(s string, flags uintptr) uintptr {
 }
 func child(cls, label string, x, y, w, h, id int, style uintptr) uintptr {
 	c, _ := syscall.UTF16PtrFromString(cls)
-	t, _ := syscall.UTF16PtrFromString(label)
+	display := label
+	if cls == "BUTTON" || cls == "STATIC" {
+		display = launcherLines(label)
+	}
+	t, _ := syscall.UTF16PtrFromString(display)
 	v, _, _ := create.Call(0, uintptr(unsafe.Pointer(c)), uintptr(unsafe.Pointer(t)), style|0x50000000, uintptr(x), uintptr(y), uintptr(w), uintptr(h), hwnd, uintptr(id), 0, 0)
 	runtime.KeepAlive(c)
 	runtime.KeepAlive(t)
@@ -635,7 +640,7 @@ func refreshMode(force bool) {
 	setButton(launchBtn, "Проверяем…")
 	textSet(statusLabel, "Проверка совместимости")
 	textSet(foundLabel, "Проверяем установленную игру и файлы iMorph.")
-	lastDetails="Проверка выбранного профиля…"
+	lastDetails=launcherText("Проверка выбранного профиля…")
 	lastDetailsModel=nil
 	textSet(info,lastDetails)
 	statusColor = rgb(166, 169, 193)
@@ -736,17 +741,23 @@ func finishRefresh(){
 	if s.Morph == "" {
 		date = "—"
 	}
-	source:=archiveOriginLabel(s.Source)
-	lastDetails = "WoW " + activeProfile.Short + " / " + activeEdition + ":  " + displayGame + "\r\nУстановлен:  " + m + "\r\nСайт:  " + site + "\r\nФайлы:  " + files + " (" + fmt.Sprint(len(s.Files)) + ")\r\nРегистрация:  " + date + "\r\nИсточник:  " + source
+	source:=launcherText(archiveOriginLabel(s.Source))
+	lastDetails = fmt.Sprintf(localized(
+		"WoW %s / %s:  %s\r\nУстановлен:  %s\r\nСайт:  %s\r\nФайлы:  %s (%d)\r\nРегистрация:  %s\r\nИсточник:  %s",
+		"WoW %s / %s:  %s\r\nInstalled:  %s\r\nWebsite:  %s\r\nFiles:  %s (%d)\r\nRegistration:  %s\r\nSource:  %s"),
+		activeProfile.Short, activeEdition, launcherText(displayGame), launcherText(m), launcherText(site), launcherText(files), len(s.Files), launcherText(date), source)
 	addonText, addonMissing, addonErr := result.addonText,result.addonMissing,result.addonErr
 	if addonErr != nil {
 		addonText = addonErr.Error()
 	}
-	if reuseEdition!=""{lastDetails+="\r\nИспользуемый вариант: "+reuseEdition}
-	lastDetails += "\r\nАддон: " + addonText + "\r\nПапка: " + effectiveDir
-	if e!=nil{lastDetails+="\r\nПричина проверки: "+e.Error()}
-	if g!=""&&e==nil{lastDetails+="\r\nСайт проверен: "+result.checkedAt.Local().Format("15:04:05");if result.cached{lastDetails+=" (сохранённый результат)"}}
-	textSet(info,lastDetails+"\r\nФон: "+artworkStatus(activeProfile.ID))
+	if reuseEdition!=""{lastDetails+=localized("\r\nИспользуемый вариант: ", "\r\nEffective edition: ")+reuseEdition}
+	lastDetails += localized("\r\nАддон: ", "\r\nAddon: ") + launcherText(addonText) + localized("\r\nПапка: ", "\r\nFolder: ") + effectiveDir
+	if e!=nil{lastDetails+=localized("\r\nПричина проверки: ", "\r\nCheck result: ")+e.Error()}
+	if g!=""&&e==nil{
+		lastDetails+=localized("\r\nСайт проверен: ", "\r\nWebsite checked: ")+result.checkedAt.Local().Format("15:04:05")
+		if result.cached{lastDetails+=localized(" (сохранённый результат)", " (cached)")}
+	}
+	textSet(info,lastDetails+localized("\r\nФон: ", "\r\nArtwork: ")+launcherText(artworkStatus(activeProfile.ID)))
 	foundPath = result.archive
 	canLaunch := allowedWithHashes(s, g, r, validFiles)
 	checked:="Не удалось проверить"
@@ -766,6 +777,9 @@ func finishRefresh(){
 		v = View{"Не удалось подготовить iMorph", "Не удалось проверить игровые файлы. Причина доступна в разделе «Подробнее».", "Подробнее", "details", "error", false, false, false}
 	} else if v.Action == "launch" && addonMissing {
 		v = addonPreparationView()
+		if result.addonText == addonRecoveryStatus {
+			v.Body = addonRecoveryStatus
+		}
 	}
 	downloadLink, downloadGame, downloadMorph = "", "", ""
 	if e==nil && g!="" && len(r)>0 {
@@ -791,16 +805,16 @@ func finishRefresh(){
 		}
 	}
 	if e!=nil&&g!=""&&v.Action=="refresh"{
-		v.Body="Сайт: "+siteErrorLabel(e)+". Доступна повторная проверка или установка из файла."
+		v.Body=fmt.Sprintf(localized("Сайт: %s. Доступна повторная проверка или установка из файла.", "Website: %s. Check again or install from a file."), launcherText(siteErrorLabel(e)))
 	}
 	if reuseEdition!=""{
 		v=reusedEditionView(v,reuseEdition,activeEdition)
 		// The website/manual installation target remains the selected edition.
 		reinstallLink,reinstallGame,reinstallMorph="","",""
 	}else if result.lower!=""&&v.Action=="download"{
-		v.Title="Переход на "+activeEdition
-		v.Body="Установлен "+result.lower+". Совместимый архив "+activeEdition+" будет проверен."
-		v.Button="Перейти на "+activeEdition
+		v.Title=fmt.Sprintf(localized("Переход на %s", "Switch to %s"), activeEdition)
+		v.Body=fmt.Sprintf(localized("Установлен %s. Совместимый архив %s будет проверен.", "%s is installed. The matching %s archive will be verified."), result.lower, activeEdition)
+		v.Button=fmt.Sprintf(localized("Перейти на %s", "Switch to %s"), activeEdition)
 	}
 	lastDetailsModel.Action=v.Action
 	currentAction = v.Action
@@ -821,9 +835,10 @@ func finishRefresh(){
 	setButton(launchBtn, v.Button)
 	enable.Call(launchBtn, 1)
 	local:=localMorphState(g,s.Game,s.Morph,validFiles,canLaunch)
-	if reuseEdition!=""{local=reuseEdition+" · "+strings.ToLower(local)}
-	textSet(morphStatusLabel,local)
-	if v.Action=="launch"{readyBody,readyButton,readyMorphLabel=v.Body,v.Button,local}
+	displayLocal := launcherText(local)
+	if reuseEdition!=""{displayLocal=reuseEdition+" · "+strings.ToLower(displayLocal)}
+	textSet(morphStatusLabel,displayLocal)
+	if v.Action=="launch"{readyBody,readyButton,readyMorphLabel=v.Body,v.Button,displayLocal}
 	morphValueColor=rgb(245,194,104)
 	if canLaunch {morphValueColor=rgb(99,220,163)} else if local=="Не установлен" {morphValueColor=rgb(125,181,250)} else if local=="Файлы не проверены" {morphValueColor=rgb(248,112,127)}
 	siteLabel,siteTone:=updateSummary(v.Action,g,s.Morph,e==nil,hasGame(r,g))
@@ -863,10 +878,10 @@ type ofn struct {
 
 func choose(zipFile bool) string {
 	filter := "WoW (*.exe)\x00Wow.exe;WowClassic.exe\x00\x00"
-	title := "Выбери файл игры: " + activeProfile.Label
+	title := launcherText("Выбери файл игры: ") + activeProfile.Label
 	if zipFile {
 		filter = "ZIP (*.zip)\x00*.zip\x00\x00"
-		title = "Выбери оригинальный ZIP iMorph"
+		title = launcherText("Выбери оригинальный ZIP iMorph")
 	}
 	initial:=filepath.Dir(gamePath)
 	if zipFile {initial=downloads()}
@@ -922,34 +937,34 @@ func openDiscord() {
 		}
 	}
 	if !browseURL(v) {
-		message("Не удалось открыть Discord. Проверь браузер или настройки канала.", 0x10)
+		message(launcherText("Не удалось открыть Discord. Проверь браузер или настройки канала."), 0x10)
 	}
 }
 func discordMenu(){
 	v:=readDiscordBinding()
-	body:="Сервер: iMorph\r\nКанал: не выбран · по умолчанию"
-	choices:=[]modalChoice{{211,"Открыть сервер","Официальный сервер iMorph.","link"},{212,"Привязать канал","Сохранить ссылку на нужный канал.","link"}}
+	body:=launcherText("Сервер: iMorph\r\nКанал: не выбран · по умолчанию")
+	choices:=[]modalChoice{{211,launcherText("Открыть сервер"),launcherText("Официальный сервер iMorph."),"link"},{212,launcherText("Привязать канал"),launcherText("Сохранить ссылку на нужный канал."),"link"}}
 	if v.URL!=""{
 		id:=filepath.Base(strings.TrimRight(v.URL,"/"))
 		name:=v.Name
-		if name==""{name="Название не указано"}else{name+=" (сохранённое название)"}
-		body="Сервер: iMorph\r\nКанал: "+name+"\r\nID: "+id
-		choices=[]modalChoice{{211,"Открыть канал","Перейти по сохранённой ссылке.","link"},{212,"Изменить канал","Изменить ссылку или название.","link"},{213,"Восстановить по умолчанию","Открывать сервер iMorph без привязки.","reset"}}
+		if name==""{name=launcherText("Название не указано")}else{name+=launcherText(" (сохранённое название)")}
+		body=launcherText("Сервер: iMorph\r\nКанал: ")+name+"\r\nID: "+id
+		choices=[]modalChoice{{211,launcherText("Открыть канал"),launcherText("Перейти по сохранённой ссылке."),"link"},{212,"Изменить канал",launcherText("Изменить ссылку или название."),"link"},{213,launcherText("Восстановить по умолчанию"),launcherText("Открывать сервер iMorph без привязки."),"reset"}}
 	}
 	choice,ok:=showStyledMessage("Discord\r\n\r\n"+body,0x40,choices...)
 	if !ok{return}
-	switch choice{case 211:openDiscord();case 212:setDiscordChannel();case 213:if e:=resetDiscordBinding();e!=nil{message(e.Error(),0x30)}else{message("Привязка сброшена. Теперь открывается сервер iMorph.",0x40)}}
+	switch choice{case 211:openDiscord();case 212:setDiscordChannel();case 213:if e:=resetDiscordBinding();e!=nil{message(e.Error(),0x30)}else{message(launcherText("Привязка сброшена. Теперь открывается сервер iMorph."),0x40)}}
 }
 
 func showAudit() {
 	p := auditPath
 	f, err := os.Open(p)
 	if os.IsNotExist(err) {
-		message("История обновлений пока пуста. Она появится после проверки или установки архива.", 0x40)
+		message(launcherText("История обновлений пока пуста. Она появится после проверки или установки архива."), 0x40)
 		return
 	}
 	if err != nil {
-		message("Не удалось прочитать журнал: "+err.Error(), 0x10)
+		message(launcherText("Не удалось прочитать журнал: ")+err.Error(), 0x10)
 		return
 	}
 	defer f.Close()
@@ -976,21 +991,21 @@ func showAudit() {
 	}
 	summary := auditSummary(raw, 10)
 	if summary == "" {
-		summary = "Пока нет записей в читаемом формате."
+		summary = launcherText("Пока нет записей в читаемом формате.")
 	}
-	message("История обновлений\r\n\r\n"+summary+"\r\n\r\nПолный журнал: "+p, 0x40)
+	message("История обновлений\r\n\r\n"+summary+launcherText("\r\n\r\nПолный журнал: ")+p, 0x40)
 }
 func setDiscordChannel(){
 	v:=readDiscordBinding()
-	result,ok:=showNativeDialog("В Discord скопируйте ссылку на нужный канал сервера iMorph. Название можно указать для удобства.",0x24,nil,[]modalField{{"Ссылка на канал",v.URL},{"Название канала (необязательно)",v.Name}})
+	result,ok:=showNativeDialog(launcherText("В Discord скопируйте ссылку на нужный канал сервера iMorph. Название можно указать для удобства."),0x24,nil,[]modalField{{launcherText("Ссылка на канал"),v.URL},{launcherText("Название канала (необязательно)"),v.Name}})
 	if !ok||result!=6||len(modalFieldValues)!=2{return}
 	v=discordBinding{URL:strings.TrimSpace(modalFieldValues[0]),Name:strings.TrimSpace(modalFieldValues[1])}
-	if !channelPattern.MatchString(v.URL){message("Нужна ссылка на канал официального сервера iMorph.",0x30);return}
-	if len([]rune(v.Name))>80{message("Название должно содержать не более 80 символов.",0x30);return}
+	if !channelPattern.MatchString(v.URL){message(launcherText("Нужна ссылка на канал официального сервера iMorph."),0x30);return}
+	if len([]rune(v.Name))>80{message(launcherText("Название должно содержать не более 80 символов."),0x30);return}
 	b,e:=json.Marshal(v)
 	if e==nil{e=writePreferenceFile(discordLinkPath,b)}
 	if e!=nil{message(e.Error(),0x30);return}
-	message("Канал сохранён. Название носит справочный характер; ссылка использует ID канала.",0x40)
+	message(launcherText("Канал сохранён. Название носит справочный характер; ссылка использует ID канала."),0x40)
 }
 func writePreferenceFile(path string,b []byte)error{
 	f,e:=os.CreateTemp(filepath.Dir(path),"prefs-*.tmp");if e!=nil{return e}
@@ -1057,7 +1072,7 @@ func startDownload(link, g, m string) {
 		return
 	}
 	if actual, err := wowVersion(); err != nil || actual != g {
-		message("Сборка WoW изменилась. Повтори проверку.", 0x30)
+		message(launcherText("Сборка WoW изменилась. Повтори проверку."), 0x30)
 		refresh()
 		return
 	}
@@ -1123,23 +1138,23 @@ func useZipFromLink(path,sourceLink string) {
 	defer p.Close()
 	g, e := wowVersion()
 	if e != nil || g != p.Game {
-		message("Архив не соответствует установленной сборке WoW.", 0x10)
+		message(launcherText("Архив не соответствует установленной сборке WoW."), 0x10)
 		return
 	}
 	r, _, _, e := cachedLatestFor(activeProfile,activeEdition,false)
 	confirmed:=false
 	if e==nil&&!releaseAllowed(r,p.Game,p.Morph,"discord-manual"){
-		message("Эта версия отмечена как устаревшая или заменена более новой. Установка отменена.",0x30)
+		message(launcherText("Эта версия отмечена как устаревшая или заменена более новой. Установка отменена."),0x30)
 		return
 	}
 	if e == nil && published(r, p.Game, p.Morph) {
 		p.Source = publishedArchiveOrigin(r,p.Game,p.Morph,sourceLink)
 		if p.Source!="website-link" {
-			if message("Ручная установка\r\n\r\nСайт подтверждает номера версий, но не подлинность этого архива. Подтверди, что архив получен по официальной ссылке автора.\r\n\r\nПри замене прежние файлы временно сохраняются; другие аддоны не изменяются. Продолжить?",0x134)!=6{return}
+			if message(launcherText("Ручная установка\r\n\r\nСайт подтверждает номера версий, но не подлинность этого архива. Подтверди, что архив получен по официальной ссылке автора.\r\n\r\nПри замене прежние файлы временно сохраняются; другие аддоны не изменяются. Продолжить?"),0x134)!=6{return}
 			confirmed=true
 		}
 	} else {
-		if message("Сайт не подтвердил эту пару версий.\r\n\r\nWoW: "+p.Game+"\r\niMorph: "+p.Morph+"\r\n\r\nПодтверди, что лично сверил оба номера в официальном #release-notes ("+activeProfile.Label+" / "+activeEdition+") и скачал именно этот ZIP по ссылке автора. Имя архива и SHA-256 не доказывают подлинность.\r\n\r\nПодтвердить вручную через Discord?", 0x134) != 6 {
+		if message(launcherText("Сайт не подтвердил эту пару версий.\r\n\r\nWoW: ")+p.Game+"\r\niMorph: "+p.Morph+launcherText("\r\n\r\nПодтверди, что лично сверил оба номера в официальном #release-notes (")+activeProfile.Label+" / "+activeEdition+launcherText(") и скачал именно этот ZIP по ссылке автора. Имя архива и SHA-256 не доказывают подлинность.\r\n\r\nПодтвердить вручную через Discord?"), 0x134) != 6 {
 			return
 		}
 		p.Source = "discord-manual"
@@ -1152,14 +1167,14 @@ func useZipFromLink(path,sourceLink string) {
 			return
 		}
 		if e := writeAudit("Проверка файлов", p.state(), ""); e != nil {
-			message("Файлы проверены, но журнал не записан: "+e.Error(), 0x30)
+			message(launcherText("Файлы проверены, но журнал не записан: ")+e.Error(), 0x30)
 		}
 		_, missing, addonErr := addonStatus(gamePath, p.Files)
 		if addonErr == nil && missing {
 			installAddonOnly()
 			return
 		}
-		message("Файлы уже совпадают с архивом. Переустановка не нужна.", 0x40)
+		message(launcherText("Файлы уже совпадают с архивом. Переустановка не нужна."), 0x40)
 	} else {
 		if !confirmed&&message("Установить обновление iMorph?\r\n\r\nОбновим iMorph и его аддон, если он есть в архиве. Временно сохраним старые файлы; неизвестные и изменённые файлы не удаляются. Другие аддоны не изменятся.\r\n\r\nИспользуй только архив из официального релиза.", 0x24) != 6 {
 			return
@@ -1168,7 +1183,7 @@ func useZipFromLink(path,sourceLink string) {
 		if e != nil {
 			message(updateFailure(e.Error(), b), 0x10)
 			if _,pendingErr:=os.Lstat(filepath.Join(base,pendingExternalName));!os.IsNotExist(pendingErr){
-				message("Установка не завершена. Лаунчер будет закрыт, чтобы не изменять файлы до восстановления. Открой его при закрытом WoW.",0x30)
+				message(launcherText("Установка не завершена. Лаунчер будет закрыт, чтобы не изменять файлы до восстановления. Открой его при закрытом WoW."),0x30)
 				user.NewProc("DestroyWindow").Call(hwnd)
 			}
 			return
@@ -1194,17 +1209,22 @@ func installAddonAfterUpdate(backup string) {
 	}
 	refresh()
 	if e != nil {
-		message("iMorph скачан, но подготовка ещё не завершена.\r\n\r\n"+e.Error(), 0x30)
+		message(launcherText("iMorph скачан, но подготовка ещё не завершена.\r\n\r\n")+e.Error(), 0x30)
 		return
 	}
 	if len(names) > 0 {
-		message("iMorph установлен и подготовлен. Если WoW открыт, может понадобиться перезапуск игры.", 0x40)
+		message(launcherText("iMorph установлен и подготовлен. Если WoW открыт, может понадобиться перезапуск игры."), 0x40)
 		return
 	}
 	message("Файлы iMorph установлены.", 0x40)
 }
 func installAddonOnly(){installAddonFor(activeEdition)}
 func installAddonFor(ed string) {
+	if _, err := recoverSelectedGameAddons(); err != nil {
+		message(err.Error(), 0x30)
+		refresh()
+		return
+	}
 	s,dir,err:=checkedEdition(ed)
 	if err!=nil {
 		message("Сначала проверь версию iMorph.", 0x30)
@@ -1225,12 +1245,38 @@ func installAddonFor(ed string) {
 	}
 	refresh()
 	if e != nil {
-		message("Не удалось подготовить iMorph.\r\n\r\n"+e.Error(), 0x30)
+		message(launcherText("Не удалось подготовить iMorph.\r\n\r\n")+e.Error(), 0x30)
 		return
 	}
 	// Refresh displays the next action; no redundant success dialog.
 }
 func setButton(h uintptr, label string) {if h==0{return};if buttonLabels[h]==label{return};buttonLabels[h] = label; textSet(h, label); invalidate(h) }
+func chooseLauncherLanguage() {
+	if downloading || launcherBusy {
+		return
+	}
+	prompt := localized("Язык / Language\r\n\r\nВыбранный язык применяется после перезапуска лаунчера.", "Language / Язык\r\n\r\nThe selected language applies after you restart the launcher.")
+	choice, ok := showStyledMessage(prompt, 0x40, modalChoice{ID: 290, Title: "Русский"}, modalChoice{ID: 291, Title: "English"})
+	if !ok {
+		return
+	}
+	var selected uiLanguage
+	switch choice {
+	case 290:
+		selected = russian
+	case 291:
+		selected = english
+	default:
+		return
+	}
+	if err := saveLanguage(base, selected); err != nil {
+		message(localized("Не удалось сохранить язык: ", "Could not save the language: ")+err.Error(), 0x30)
+		return
+	}
+	if selected != appLanguage {
+		message(localized("Язык сохранён. Перезапусти лаунчер.", "Language saved. Restart the launcher to apply it."), 0x40)
+	}
+}
 var closeAfterLaunch bool
 func keepLabel() {
 	closeAfterLaunch=!keepOpenPreference()
@@ -1344,7 +1390,7 @@ func toggleDetails() {
 	if model!=nil{body=model.text()}
 	technical:=lastDetails
 	if technical==""{technical=body}
-	technical="iMorph Launcher "+launcherVersion+"\r\n"+technical+"\r\nФон: "+artworkStatus(activeProfile.ID)
+	technical="iMorph Launcher "+launcherVersion+"\r\n"+technical+localized("\r\nФон: ", "\r\nArtwork: ")+launcherText(artworkStatus(activeProfile.ID))
 	if profileMigrationNote!=""{technical+="\r\n"+profileMigrationNote}
 	detailed:=false
 	defer func(){modalCopyPayload=""}()
@@ -1376,7 +1422,7 @@ func chooseWow() {
 		return
 	}
 	if actual, ok := profileForPath(p); !ok || actual.ID != activeProfile.ID {
-		message("Выбери файл именно для "+activeProfile.Label+" (папка "+activeProfile.Folder+").", 0x30)
+		message(launcherText("Выбери файл именно для ")+activeProfile.Label+launcherText(" (папка ")+activeProfile.Folder+").", 0x30)
 		return
 	}
 	gamePath = p
@@ -1400,18 +1446,18 @@ func checkedEdition(ed string)(State,string,error){
 	if e!=nil{return s,dir,e}
 	r,_,_,e:=cachedLatestFor(activeProfile,ed,false)
 	if ed!=activeEdition{
-		if e!=nil||!reuseReleaseAllowed(g,s.Game,s.Morph,r)||!hasExpandedAddon(s.Files){return s,dir,errors.New("Совместимость расширенного варианта не подтверждена")}
+		if e!=nil||!reuseReleaseAllowed(g,s.Game,s.Morph,r)||!hasExpandedAddon(s.Files){return s,dir,errors.New(launcherText("Совместимость расширенного варианта не подтверждена"))}
 		selected,_,_,se:=cachedLatestFor(activeProfile,activeEdition,false)
-		if se!=nil||!reuseEditionAllowed(activeProfile.ID,activeEdition,ed,g,s.Game,s.Morph,selected,r,s.Files){return s,dir,errors.New("Совместимость выбранного варианта не подтверждена")}
+		if se!=nil||!reuseEditionAllowed(activeProfile.ID,activeEdition,ed,g,s.Game,s.Morph,selected,r,s.Files){return s,dir,errors.New(launcherText("Совместимость выбранного варианта не подтверждена"))}
 	}
-	if !allowedWithHashes(s,g,r,checkManifest(dir,s.Files)==nil){return s,dir,errors.New("Версия или файлы не подтверждены")}
+	if !allowedWithHashes(s,g,r,checkManifest(dir,s.Files)==nil){return s,dir,errors.New(launcherText("Версия или файлы не подтверждены"))}
 	return s,dir,nil
 }
 func launchChecked() {
 	// Recheck the actual edition, not the selected download target.
 	s,dir,e:=checkedEdition(effectiveEdition())
 	if e!=nil {
-		message("Запуск недоступен: не удалось подтвердить совместимость. Проверь обновления.", 0x10)
+		message(launcherText("Запуск недоступен: не удалось подтвердить совместимость. Проверь обновления."), 0x10)
 		refresh()
 		return
 	}
@@ -1426,7 +1472,7 @@ func launchChecked() {
 	}
 	if selectedMorphState()=="loaded"{
 		refreshGameIndicator()
-		message("iMorph уже загружен в выбранный клиент WoW.",0x40)
+		message(launcherText("iMorph уже загружен в выбранный клиент WoW."),0x40)
 		return
 	}
 	c := exec.Command(filepath.Join(dir, "RuniMorph.exe"))
@@ -1523,12 +1569,12 @@ func wnd(h, m, w, l uintptr) uintptr {
 		finishArtwork()
 		return 0
 	case 0x8015:
-		if launcherPhase=="download"{launcherPercent=0;launcherTween=progressTween{};setButton(selfUpdateBtn,"Повторное скачивание · 0% · Отмена");textSet(launcherUpdateStatus,"Соединение прервалось · повторная попытка")}
+		if launcherPhase=="download"{launcherPercent=0;launcherTween=progressTween{};setButton(selfUpdateBtn,launcherText("Повторное скачивание · 0% · Отмена"));textSet(launcherUpdateStatus,launcherText("Соединение прервалось · повторная попытка"))}
 		return 0
 	case 0x8016:
 		if downloading&&!downloadCancelled{
 			downloadPercent=0;downloadTween=progressTween{}
-			textSet(foundLabel,fmt.Sprintf("Временная ошибка сети · попытка %d из 3.",w))
+			textSet(foundLabel,fmt.Sprintf(launcherText("Временная ошибка сети · попытка %d из 3."),w))
 			setButton(launchBtn,"Отменить загрузку · 0%")
 		}
 		return 0
@@ -1549,7 +1595,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 			} else {
 				textSet(statusLabel, "Скачивание обновления")
 				textSet(foundLabel, "Текущие файлы не изменяются.")
-				setButton(launchBtn, fmt.Sprintf("Отменить загрузку · %d%%", downloadPercent))
+				setButton(launchBtn, fmt.Sprintf(launcherText("Отменить загрузку · %d%%"), downloadPercent))
 			}
 		}
 		return 0
@@ -1577,7 +1623,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 			textSet(foundLabel,"Установленные файлы не изменены.")
 			setButton(launchBtn,"Скачивание не завершено")
 			enable.Call(launchBtn,0)
-			c,ok:=showStyledMessage("Ошибка скачивания\r\n\r\n"+result.err.Error(),0x30,
+			c,ok:=showStyledMessage(launcherText("Ошибка скачивания\r\n\r\n")+result.err.Error(),0x30,
 				modalChoice{261,"Повторить попытку","Скачать тот же архив ещё раз.","refresh"},
 				modalChoice{262,"Открыть MEGA","Скачать архив в браузере.","link"},
 				modalChoice{263,"Из ZIP-архива","Установить уже скачанный файл.","archive"})
@@ -1628,7 +1674,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 			return 0
 		}
 		if path == "" {
-			message("Перетащи один ZIP-архив iMorph.", 0x30)
+			message(launcherText("Перетащи один ZIP-архив iMorph."), 0x30)
 		} else {
 			useZip(path)
 		}
@@ -1672,6 +1718,8 @@ func wnd(h, m, w, l uintptr) uintptr {
 			showArtworkMenu()
 		case 39:
 			resetLauncherPrefs()
+		case 40:
+			chooseLauncherLanguage()
 		case 38:
 			message(itemGuide,0x40)
 		case 24:
@@ -1880,6 +1928,7 @@ type msg struct {
 
 func main() {
 	runtime.LockOSThread()
+	appLanguage, _ = readLanguage(base, russian)
 	initDPI()
 	release, err := acquireInstallationLease(installationLockName)
 	if err != nil {
@@ -1887,25 +1936,30 @@ func main() {
 		return
 	}
 	defer release()
-	if err := os.MkdirAll(base, 0755); err != nil {
-		systemMessage("Не удалось создать папку лаунчера: "+err.Error(), 0x10)
+	if err := ensureOrdinaryDirectory(base); err != nil {
+		systemMessage(launcherText("Не удалось создать папку лаунчера: ")+err.Error(), 0x10)
 		return
 	}
 	if _,e:=os.Lstat(filepath.Join(base,pendingExternalName));!os.IsNotExist(e){
 		paths,ok:=runningGamePaths()
 		if !ok||len(paths)>0||externalProcessGuard()!=nil{
-			systemMessage("Обнаружена незавершённая установка. Для восстановления закрой WoW и iMorph, затем открой лаунчер.",0x30)
+			systemMessage(launcherText("Обнаружена незавершённая установка. Для восстановления закрой WoW и iMorph, затем открой лаунчер."),0x30)
 			return
 		}
 		note,e:=recoverExternal(base)
-		if e!=nil{systemMessage("Восстановление требует проверки.\r\n\r\n"+e.Error(),0x10);return}
+		if e!=nil{systemMessage(launcherText("Восстановление требует проверки.\r\n\r\n")+e.Error(),0x10);return}
 		if note!=""{systemMessage(note,0x40)}
 	}
 	initProfiles()
+	if recovered, err := recoverSelectedGameAddons(); err != nil {
+		profileMigrationNote = strings.TrimSpace(profileMigrationNote + " " + err.Error())
+	} else if recovered {
+		profileMigrationNote = strings.TrimSpace(profileMigrationNote + localized(" Прерванная установка аддонов восстановлена.", " The interrupted addon installation was recovered."))
+	}
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	class, _ := syscall.UTF16PtrFromString("iMorphVersionLauncher")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta 0.16.4")
+	title, _ := syscall.UTF16PtrFromString("iMorph Launcher | Retail · Beta "+launcherVersion)
 	icon, smallIcon := embeddedAppIcons(instance)
 	backgroundBrush = brush(rgb(24, 24, 36))
 	cardBrush = brush(rgb(34, 34, 48))
@@ -1963,15 +2017,16 @@ func main() {
 	behaviorSection=settingChild("STATIC","Поведение приложения",g0.Heading,0,0)
 	keepBtn=settingChild("BUTTON","",g0.Rows[0],12,0x1000B)
 	artworkToggleBtn=settingChild("BUTTON","",g0.Rows[1],36,0x1000B)
+	languageButton := settingChild("BUTTON", localized("Язык · Русский", "Language · English"), g0.Rows[2], 40, 0x1000B)
 	serviceSection=settingChild("STATIC","Обслуживание",g1.Heading,0,0)
-	settingsControls=append(settingsControls,behaviorSection,keepBtn,artworkToggleBtn,serviceSection,
+	settingsControls=append(settingsControls,behaviorSection,keepBtn,artworkToggleBtn,languageButton,serviceSection,
 		settingChild("BUTTON","Расположение игры",g1.Rows[0],6,0x1000B),
 		settingChild("BUTTON","История обновлений",g1.Rows[1],16,0x1000B),
 		settingChild("BUTTON","Discord",g1.Rows[2],10,0x1000B),
 		settingChild("BUTTON","Сброс настроек",g1.Rows[3],39,0x1000B))
 	artworkLabel()
 	launcherUpdateHeading=settingChild("STATIC","Обновления лаунчера",g2.Heading,0,0)
-	launcherUpdateStatus=settingChild("STATIC","Установлена версия "+launcherVersion+" · проверка…",g2.Rows[0],0,0)
+	launcherUpdateStatus=settingChild("STATIC",fmt.Sprintf(launcherText("Установлена версия %s · проверка…"), launcherVersion),g2.Rows[0],0,0)
 	selfUpdateBtn=settingChild("BUTTON","Проверить обновления лаунчера",g2.Rows[1],24,0x1000B)
 	settingsControls=append(settingsControls,launcherUpdateHeading,launcherUpdateStatus,selfUpdateBtn)
 	showControl(selfUpdateBtn,false)
@@ -1987,7 +2042,7 @@ func main() {
 	updateProfileUI()
 	keepLabel()
 	linkHeading = child("STATIC", "Ссылка на скачивание MEGA", 34, 69, 576, 30, 0, 0)
-	linkHint := child("STATIC", "Вставь полную ссылку из официального релиза, включая ключ после #.\r\nФормат: https://mega.nz/file/ID#КЛЮЧ", 34, 112, 576, 50, 0, 0)
+	linkHint := child("STATIC", launcherText("Вставь полную ссылку из официального релиза, включая ключ после #.\r\nФормат: https://mega.nz/file/ID#КЛЮЧ"), 34, 112, 576, 50, 0, 0)
 	linkEdit = child("EDIT", "", 34, 176, 576, 36, 19, 0x00010080)
 	send.Call(linkEdit, 0x00D3, 3, 12|(12<<16)) // EM_SETMARGINS
 	send.Call(linkEdit, 0x00C5, 2048, 0)        // EM_SETLIMITTEXT
@@ -2027,13 +2082,49 @@ func main() {
 		if int32(v) <= 0 {
 			break
 		}
+		if handleLauncherKey(&m) {
+			continue
+		}
 		user.NewProc("TranslateMessage").Call(uintptr(unsafe.Pointer(&m)))
 		user.NewProc("DispatchMessageW").Call(uintptr(unsafe.Pointer(&m)))
 	}
 }
 
+func handleLauncherKey(m *msg) bool {
+	if m.Message != 0x100 { // WM_KEYDOWN
+		return false
+	}
+	switch m.W {
+	case 0x09: // VK_TAB
+		// Let Windows walk visible, enabled tab stops in both directions.
+		// Do not delegate Escape: command ID 2 opens the ZIP picker here.
+		handled, _, _ := user.NewProc("IsDialogMessageW").Call(hwnd, uintptr(unsafe.Pointer(m)))
+		runtime.KeepAlive(m)
+		return handled != 0
+	case 0x0d: // VK_RETURN
+		focus, _, _ := user.NewProc("GetFocus").Call()
+		if linkOpen && focus == linkEdit {
+			focus = linkConfirmBtn
+		}
+		if _, ok := buttonLabels[focus]; !ok || !launcherControlAvailable(focus) {
+			return false
+		}
+		if m.L&(1<<30) == 0 { // Ignore repeats when Enter is held down.
+			send.Call(focus, 0x00f5, 0, 0) // BM_CLICK
+		}
+		return true
+	}
+	return false
+}
+
+func launcherControlAvailable(h uintptr) bool {
+	visible, _, _ := user.NewProc("IsWindowVisible").Call(h)
+	enabled, _, _ := user.NewProc("IsWindowEnabled").Call(h)
+	return visible != 0 && enabled != 0
+}
+
 func canSelectWhileChecking(id uintptr)bool{
- switch id {case 7,28,21,22,23,27,11,14,30,31,32,33,34,35,8,10,29,36,37,38,39,24:return true}
+ switch id {case 7,28,21,22,23,27,11,14,30,31,32,33,34,35,8,10,29,36,37,38,39,40,24:return true}
  return false
 }
 
@@ -2087,14 +2178,35 @@ func tickProgressAnimation(){
 
 
 func syncActiveAddon(files map[string]string)([]string,error){return syncActiveAddonAt(install,files)}
+func recoverSelectedGameAddons() (bool, error) {
+	root, err := retailAddonRoot(gamePath)
+	if err != nil {
+		// The selected client might not be installed. No addon mutation follows
+		// here, and normal preparation checks the root before it can write.
+		return false, nil
+	}
+	pending, err := addonRecoveryNeeded(root)
+	if err != nil || !pending {
+		return false, err
+	}
+	paths, ok := runningGamePaths()
+	if !ok || len(paths) > 0 {
+		return false, errors.New(localized("Для восстановления аддонов закрой все клиенты WoW и повтори подготовку.", "Close all WoW clients, then retry preparation to recover the addons."))
+	}
+	return recoverAddons(root)
+}
+
 func syncActiveAddonAt(dir string,files map[string]string,previous ...map[string]string)([]string,error){
 	specs,e:=addonSpecs(files)
 	if e!=nil||len(specs)==0{return nil,e}
 	root,e:=retailAddonRoot(gamePath);if e!=nil{return nil,e}
+	if _, e := recoverSelectedGameAddons(); e != nil {
+		return nil, e
+	}
 	conflicts,e:=conflictingAddons(root,specs);if e!=nil{return nil,e}
 	if len(conflicts)>0{
 		paths,ok:=runningGamePaths()
-		if !ok||len(paths)>0{return nil,errors.New("Для смены варианта аддона необходимо закрыть все клиенты WoW. Прежняя папка будет сохранена.")}
+		if !ok||len(paths)>0{return nil,errors.New(launcherText("Для смены варианта аддона необходимо закрыть все клиенты WoW. Прежняя папка будет сохранена."))}
 	}
 	// The same game may already have the addon from another installed edition.
 	for _,ed:=range []string{"Base","Net","Menu"}{

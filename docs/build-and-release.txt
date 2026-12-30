@@ -17,11 +17,7 @@ Existing capabilities: six game profiles, Base/Net/Menu, separate files/registra
 
 Verification: 47 top-level Go tests passed on Linux (plus subtests), including new page bounds, semantic launcher version ordering, valid/invalid signature and HTTPS release download using a local TLS test server, integrity rejection and cleanup. Publisher keygen/sign smoke-tested with disposable test key. Windows x64 launcher and setup cross-compiled. Windows GUI, actual remote hosting and complete self-update/install/restart flow remain untested. Installer is not Authenticode signed. Ed25519 release signing does not provide Windows SmartScreen trust.
 
-Build:
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -H=windowsgui' -o launcher.exe main.go site.go view.go updateguard.go manifest.go addons.go mega.go site_links.go native_layout.go layout.go native_icons.go raster.go native_message.go settings_helpers.go profiles.go profile_windows.go selfupdate.go selfupdate_windows.go
-Test:
-go test -v site.go site_test.go view.go view_test.go updateguard.go updateguard_test.go manifest.go manifest_test.go addons.go addons_test.go mega.go site_links.go mega_test.go layout.go layout_test.go raster.go raster_test.go settings_helpers.go settings_helpers_test.go profiles.go profiles_test.go selfupdate.go selfupdate_test.go
-Setup: gzip launcher.exe to setup/launcher.exe.gz; update expected SHA-256 in setup/main.go; from setup run GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -H=windowsgui' -o iMorphLauncher_Setup_0.12.exe main.go
+From the repository root, run python build.py for the Windows x64 launcher and setup, or python build.py --test-only to run tests without packaging. The build embeds the launcher and its SHA-256 in setup and writes both binaries and SHA256SUMS.txt to dist.
 
 Application icon: build.py stages the selected Go sources and links icon.syso into both Windows executables. The build-time generator uses Python and Go standard libraries plus GNU windres (Ubuntu: binutils-mingw-w64-x86-64; override WINDRES if needed). The build verifies the linked resource data. Windres is not required on users' computers. Fresh installation no longer requires C:\GamingTools\Icons\iMorph.ico. Existing old shortcuts may need to be recreated if they explicitly reference that deleted file.
 

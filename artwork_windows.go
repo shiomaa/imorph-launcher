@@ -13,7 +13,7 @@ import (
 
 func readArtworkWindows(raw string)([]byte,error){
 	u,e:=url.Parse(raw)
-	if e!=nil||u.Scheme!="https"||u.User!=nil||u.Port()!=""||u.Fragment!=""||(u.Hostname()!="bnetcmsus-a.akamaihd.net"&&u.Hostname()!="nie.res.netease.com"){return nil,fmt.Errorf("Неподдерживаемый источник изображения")}
+	if e!=nil||u.Scheme!="https"||u.User!=nil||u.Port()!=""||u.Fragment!=""||(u.Hostname()!="bnetcmsus-a.akamaihd.net"&&u.Hostname()!="nie.res.netease.com"){return nil,fmt.Errorf("%s", diagnosticText("Неподдерживаемый источник изображения"))}
 	api:=syscall.NewLazyDLL("wininet.dll")
 	open:=api.NewProc("InternetOpenW")
 	closeHandle:=api.NewProc("InternetCloseHandle")
@@ -42,14 +42,14 @@ func readArtworkWindows(raw string)([]byte,error){
 	buf:=make([]byte,32<<10)
 	read:=api.NewProc("InternetReadFile")
 	for {
-		if time.Since(started)>60*time.Second{return nil,fmt.Errorf("WinINet: истекло время загрузки")}
+		if time.Since(started)>60*time.Second{return nil,fmt.Errorf("%s", diagnosticText("WinINet: истекло время загрузки"))}
 		var got uint32
 		ok,_,err:=read.Call(h,uintptr(unsafe.Pointer(&buf[0])),uintptr(len(buf)),uintptr(unsafe.Pointer(&got)))
 		if ok==0{return nil,fmt.Errorf("WinINet: %v",err)}
 		if got==0{break}
-		if int(got)>len(buf)||len(out)+int(got)>maxArtBytes{return nil,fmt.Errorf("Изображение больше 24 МБ")}
+		if int(got)>len(buf)||len(out)+int(got)>maxArtBytes{return nil,fmt.Errorf("%s", diagnosticText("Изображение больше 24 МБ"))}
 		out=append(out,buf[:int(got)]...)
 	}
-	if decodeArtwork(out)==nil{return nil,fmt.Errorf("Сервер не вернул корректный PNG/JPEG")}
+	if decodeArtwork(out)==nil{return nil,fmt.Errorf("%s", diagnosticText("Сервер не вернул корректный PNG/JPEG"))}
 	return out,nil
 }

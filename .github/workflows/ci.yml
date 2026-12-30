@@ -34,14 +34,18 @@ jobs:
         with:
           go-version: '1.23.2'
           cache: false
-      - name: Compare native ProductVersion with PowerShell
+      - name: Verify native ProductVersion and localized DPI fit
         shell: pwsh
-        run: go test -v -run '^TestNativeProductVersionMatchesWindows$' site.go view.go updateguard.go manifest.go addons.go mega.go site_links.go layout.go raster.go settings_helpers.go profiles.go selfupdate.go artwork.go external_transaction.go main.go native_layout.go native_icons.go native_message.go profile_windows.go selfupdate_windows.go artwork_windows.go install_lock_windows.go native_version_windows_test.go
+        run: go test -v -run '^(TestNativeProductVersionMatchesWindows|TestLocalizedTextFitsWindowsDPI)$' site.go view.go updateguard.go manifest.go addons.go addon_transaction.go mega.go site_links.go layout.go raster.go settings_helpers.go profiles.go selfupdate.go artwork.go paths.go locale.go diagnostic_locale.go launcher_locale.go version.go external_transaction.go main.go native_layout.go native_icons.go native_message.go profile_windows.go selfupdate_windows.go artwork_windows.go install_lock_windows.go native_version_windows_test.go setup_locale.go locale_dpi_windows_test.go
 
       - name: Verify installation lease across Windows processes
         shell: pwsh
-        run: go test -v -timeout 90s -run '^TestInstallationLease' install_lock_windows.go install_lock_windows_test.go
+        run: go test -v -timeout 90s -run '^TestInstallationLease' locale.go diagnostic_locale.go paths.go install_lock_windows.go install_lock_windows_test.go
 
       - name: Verify external recovery on native Windows filesystem
         shell: pwsh
-        run: go test -v -timeout 120s -run '^(TestRecoverExternal|TestExternalJournalRejectsInvalidPath|TestLoadAtRejectsMalformedOrOversized|TestArchiveHeaderLimits|TestMultiAddonFailureRollsBackNewAddon|TestRollbackCompletedAddonPreservesUnknownFiles)$' site.go view.go updateguard.go manifest.go addons.go mega.go site_links.go layout.go raster.go settings_helpers.go profiles.go selfupdate.go artwork.go external_transaction.go external_transaction_test.go manifest_test.go addons_test.go
+        run: go test -v -timeout 120s -run '^(TestRecoverExternal|TestExternalJournalRejectsInvalidPath|TestLoadAtRejectsMalformedOrOversized|TestArchiveHeaderLimits|TestMultiAddonFailureRollsBackNewAddon|TestAddonRecovery.*)$' site.go view.go updateguard.go manifest.go addons.go addon_transaction.go mega.go site_links.go layout.go raster.go settings_helpers.go profiles.go selfupdate.go artwork.go paths.go locale.go diagnostic_locale.go launcher_locale.go version.go external_transaction.go external_transaction_test.go manifest_test.go addons_test.go addon_transaction_test.go
+
+      - name: Verify setup rollback and installation path boundaries
+        shell: pwsh
+        run: go test -v -timeout 120s paths.go paths_windows_test.go locale.go diagnostic_locale.go setup_locale.go version.go setup_install_files.go setup_install_files_test.go

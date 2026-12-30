@@ -21,23 +21,18 @@ var activeEdition = "Base"
 var auditPath = base + `\Profiles\retail\base\iMorphUpdate.log`
 var profileMigrationNote string
 var profileBtn, gameSelectBtn, editionBaseBtn, editionNetBtn, editionMenuBtn uintptr
-var prefs struct {
-	Product         string
-	Editions, Paths map[string]string
-	DisableArtwork bool
-	ArtworkMode string
-	ArtworkIgnored map[string]bool
-	KeepOpen *bool
-}
+var prefs profilePreferences
+var prefsReadErr error
 
 func initProfiles() {
 	closed:=true
 	if legacyRetailPresent(base){paths,ok:=runningGamePaths();closed=ok&&len(paths)==0}
 	note,e:=migrateRetailBase(base,closed)
 	profileMigrationNote=note
-	if e!=nil{profileMigrationNote=strings.TrimSpace(note+" Перенос: "+e.Error())}
-	if b, e := os.ReadFile(profileConfig); e == nil {
-		_ = json.Unmarshal(b, &prefs)
+	if e!=nil{profileMigrationNote=strings.TrimSpace(note+launcherText(" Перенос: ")+e.Error())}
+	prefs, prefsReadErr = readProfilePreferences(profileConfig)
+	if prefsReadErr != nil {
+		profileMigrationNote = strings.TrimSpace(profileMigrationNote + launcherText(" Не удалось прочитать настройки: ") + prefsReadErr.Error())
 	}
 	if prefs.Editions == nil {
 		prefs.Editions = map[string]string{}
@@ -58,27 +53,17 @@ func initProfiles() {
 	if prefs.KeepOpen==nil{v:=load().KeepOpen;prefs.KeepOpen=&v}
 }
 func persistPrefs() error {
-	b, e := json.MarshalIndent(prefs, "", "  ")
-	if e != nil {
-		return e
+	if prefsReadErr != nil {
+		return fmt.Errorf(launcherText("Исходный файл настроек сохранён (%s): %w"), profileConfig, prefsReadErr)
 	}
-	f, e := os.CreateTemp(base, "profiles-*.tmp")
-	if e != nil {
-		return e
+	b, err := json.MarshalIndent(prefs, "", "  ")
+	if err != nil {
+		return err
 	}
-	name := f.Name()
-	defer os.Remove(name)
-	if _, e = f.Write(b); e == nil {
-		e = f.Sync()
+	if len(b) > maxStateBytes {
+		return fmt.Errorf("%s", launcherText("Файл настроек слишком большой"))
 	}
-	ce := f.Close()
-	if e == nil {
-		e = ce
-	}
-	if e != nil {
-		return e
-	}
-	return os.Rename(name, profileConfig)
+	return atomicDataFile(profileConfig, b)
 }
 func activateProfile(p gameProfile, ed string) {
 	activeProfile, activeEdition = p, ed
@@ -89,12 +74,9 @@ func detectGamePath(p gameProfile, stored string) string {
 	var candidates []string
 	candidates = append(candidates, prefs.Paths[p.ID], stored)
 	// Existing Retail location is a useful root for sibling clients.
-	var retail State
 	retailProfile,_:=profileByID("retail")
 	_,retailState,_:=profilePaths(base,retailProfile,"Base")
-	if b, e := os.ReadFile(retailState); e == nil {
-		_ = json.Unmarshal(b, &retail)
-	}
+	retail := loadAt(retailState)
 	roots := []string{filepath.Join(os.Getenv("ProgramFiles(x86)"), "World of Warcraft"), filepath.Join(os.Getenv("ProgramFiles"), "World of Warcraft"), `C:\Program Files (x86)\World of Warcraft`, `C:\Program Files\World of Warcraft`}
 	if r, ok := profileForPath(retail.WowPath); ok && r.ID == "retail" {
 		roots = append([]string{filepath.Dir(filepath.Dir(retail.WowPath))}, roots...)
@@ -121,10 +103,17 @@ func changeProfile(p gameProfile, ed string) {
 	if downloading || (p.ID == activeProfile.ID && ed == activeEdition) {
 		return
 	}
-	prefs.Product = p.ID
-	prefs.Editions[p.ID] = ed
+	previousProduct := prefs.Product
+	previousEdition, hadEdition := prefs.Editions[p.ID]
+	prefs.Product, prefs.Editions[p.ID] = p.ID, ed
 	if e := persistPrefs(); e != nil {
-		message("Не удалось сохранить выбор: "+e.Error(), 0x10)
+		prefs.Product = previousProduct
+		if hadEdition {
+			prefs.Editions[p.ID] = previousEdition
+		} else {
+			delete(prefs.Editions, p.ID)
+		}
+		message(launcherText("Не удалось сохранить выбор: ")+e.Error(), 0x10)
 		return
 	}
 	activateProfile(p, ed)
@@ -141,7 +130,7 @@ func updateProfileUI() {
 		setButton(editionSelectBtn,activeEdition)
 	}
 	if gameSelectBtn != 0 {
-		setButton(gameSelectBtn, "Игра: "+activeProfile.Label)
+		setButton(gameSelectBtn, launcherText("Игра: ")+activeProfile.Label)
 	}
 	for _, x := range []struct {
 		h  uintptr
@@ -156,7 +145,7 @@ func updateProfileUI() {
 		}
 	}
 	if hwnd != 0 {
-		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta 0.16.4")
+		textSet(hwnd, "iMorph Launcher | "+activeProfile.Short+" · Beta "+launcherVersion)
 		user.NewProc("InvalidateRect").Call(hwnd,0,1)
 	}
 }
@@ -184,9 +173,9 @@ func updateGameChoices() {
 		path := detectGamePath(p,"")
 		updateGameIcon(p,path)
 		if st, e := os.Stat(path); e != nil || !st.Mode().IsRegular() {
-			label += " — не установлен"
+			label += launcherText(" — не установлен")
 		} else {
-			label += " — найден"
+			label += launcherText(" — найден")
 		}
 		setButton(gameChoiceButtons[i], label)
 	}
@@ -229,7 +218,7 @@ func singleGameRunning() error {
 	script := `$ErrorActionPreference='Stop'; try { $p=@(Get-Process | Where-Object {$_.ProcessName -ieq 'Wow' -or $_.ProcessName -ieq 'WowClassic'}); foreach($w in $p){if([string]::IsNullOrWhiteSpace($w.Path)){throw 'unknown'}; $w.Path}; } catch { 'UNKNOWN' }`
 	b, e := cmdHidden("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script).Output()
 	if e != nil {
-		return errors.New("Не удалось определить запущенный клиент WoW")
+		return errors.New(launcherText("Не удалось определить запущенный клиент WoW"))
 	}
 	var paths []string
 	for _, s := range strings.Split(string(b), "\n") {
@@ -238,7 +227,7 @@ func singleGameRunning() error {
 		}
 	}
 	if len(paths) != 1 || !strings.EqualFold(filepath.Clean(paths[0]), filepath.Clean(gamePath)) {
-		return fmt.Errorf("Открой только выбранный клиент (%s). Не удалось подтвердить единственный подходящий запущенный WoW.", activeProfile.Short)
+		return fmt.Errorf(launcherText("Открой только выбранный клиент (%s). Не удалось подтвердить единственный подходящий запущенный WoW."), activeProfile.Short)
 	}
 	return nil
 }
@@ -368,13 +357,13 @@ func pollGameIndicator(force bool) {
 
 
 func artworkLabel(){
-	label:="Оформление · "+artworkModeLabel(prefs.ArtworkMode)
+	label:=launcherText("Оформление · ")+launcherText(artworkModeLabel(prefs.ArtworkMode))
 	setButton(artworkToggleBtn,label)
 }
 func toggleArtwork(){showArtworkMenu()}
 func keepOpenPreference()bool{if prefs.KeepOpen!=nil{return *prefs.KeepOpen};return load().KeepOpen}
 func resetLauncherPrefs(){
-	if refreshing||downloading||launcherBusy||len(artworkImporting)>0{message("Сброс доступен после завершения текущей операции.",0x40);return}
+	if refreshing||downloading||launcherBusy||len(artworkImporting)>0{message(launcherText("Сброс доступен после завершения текущей операции."),0x40);return}
 	if message("Восстановить настройки по умолчанию?\r\n\r\nБудут возвращены Retail / Base, закрытие после запуска, тематические фоны и сервер Discord. Файлы iMorph, аддоны, пути к играм, история и сохранённые изображения останутся на месте.",0x24)!=6{return}
 	old:=prefs
 	keep:=false
@@ -384,14 +373,14 @@ func resetLauncherPrefs(){
 	prefs.ArtworkMode="original"
 	prefs.ArtworkIgnored=nil
 	prefs.DisableArtwork=false
-	if e:=persistPrefs();e!=nil{prefs=old;message("Настройки не изменены: "+e.Error(),0x30);return}
+	if e:=persistPrefs();e!=nil{prefs=old;message(launcherText("Настройки не изменены: ")+e.Error(),0x30);return}
 	e:=resetDiscordBinding()
 	activateProfile(gameProfiles[0],"Base")
 	updateProfileUI()
 	keepLabel()
 	applyArtworkMode()
 	refresh()
-	if e!=nil{message("Настройки восстановлены, но не удалось сбросить Discord: "+e.Error(),0x30)}
+	if e!=nil{message(launcherText("Настройки восстановлены, но не удалось сбросить Discord: ")+e.Error(),0x30)}
 }
 
 // Read current user's explicit Windows proxy settings; never change them.

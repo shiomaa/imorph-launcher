@@ -20,7 +20,11 @@ func auditSummary(raw string, limit int) string {
 		if err != nil {
 			continue
 		}
-		rows = append(rows, stamp.Local().Format("02.01.2006 15:04")+" — "+fields[1]+"\r\n"+fields[2]+" / "+fields[3])
+		action := launcherText(fields[1])
+		if addons, ok := strings.CutPrefix(fields[1], "Обновление аддонов: "); ok {
+			action = launcherText("Обновление аддонов: ") + addons
+		}
+		rows = append(rows, stamp.Local().Format("02.01.2006 15:04")+" — "+action+"\r\n"+fields[2]+" / "+fields[3])
 	}
 	var out []string
 	for i := len(rows) - 1; i >= 0 && len(out) < limit; i-- {

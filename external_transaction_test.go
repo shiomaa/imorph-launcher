@@ -48,7 +48,7 @@ func TestRecoverExternal(t *testing.T){
 				if e=os.Rename(stage,install);e!=nil{t.Fatal(e)}
 			}
 			switch mode{
-			case "committed":if e=atomicStateFile(state,j.NewState);e!=nil{t.Fatal(e)}
+			case "committed":if e=atomicDataFile(state,j.NewState);e!=nil{t.Fatal(e)}
 			case "changed state":if e=os.WriteFile(state,[]byte("user change"),0600);e!=nil{t.Fatal(e)}
 			case "changed destination":if e=os.WriteFile(filepath.Join(install,"iMorph.dll"),[]byte("user change"),0600);e!=nil{t.Fatal(e)}
 			case "damaged backup":if e=os.WriteFile(filepath.Join(backup,"iMorph.dll"),[]byte("user change"),0600);e!=nil{t.Fatal(e)}

@@ -1,3 +1,12 @@
+## 0.17.0 Beta
+
+- Added Russian and English language selection with a shared preference across setup, launcher restarts and upgrades.
+- Fixed keyboard focus traversal and focus restoration after launcher dialogs.
+- Added recovery for interrupted package and addon operations, and strengthened archive and path validation.
+- Improved executable replacement and rollback, backup durability and cleanup of interrupted setup staging.
+
+[Bilingual release notes](docs/RELEASE_NOTES_0.17.0.md)
+
 ## 0.16.4 — Bounded recovery copies
 
 - After successful archive installation and addon preparation, discard only the current operation's old external package when every file exactly matches its previous registration. Do the same for replaced/inactive addon folders when an independently registered same-profile package matches their entire contents. Empty backup directories are removed; unknown, altered, extra or unregistered data and prior accumulated backups are retained. Existing immediate rollback behavior is unchanged.

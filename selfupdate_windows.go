@@ -60,7 +60,7 @@ func launcherProgress(percent int){
 		setButton(selfUpdateBtn,"Проверка установщика · 100%")
 		textSet(launcherUpdateStatus,"Загрузка завершена · проверка SHA-256")
 	}else{
-		setButton(selfUpdateBtn,fmt.Sprintf("Скачивание · %d%%  ·  Отмена",launcherPercent))
+		setButton(selfUpdateBtn,fmt.Sprintf(launcherText("Скачивание · %d%%  ·  Отмена"),launcherPercent))
 	}
 }
 var availableLauncher launcherRelease
@@ -79,7 +79,7 @@ func readLauncherReleaseContext(ctx context.Context)(launcherRelease,error){
 	if errors.Is(e,os.ErrNotExist) {return fetchGitHubRelease(ctx,updateHTTP())}
 	var cfg updateConfig
 	if e!=nil || len(raw)>8192 || json.Unmarshal(raw,&cfg)!=nil {
-		return launcherRelease{},errors.New("Не удалось прочитать настройки подписанного канала обновлений")
+		return launcherRelease{},errors.New(launcherText("Не удалось прочитать настройки подписанного канала обновлений"))
 	}
 	if _,e=validateUpdateConfig(cfg);e!=nil{return launcherRelease{},e}
 	return fetchLauncherRelease(ctx,updateHTTP(),cfg,time.Now())
@@ -140,8 +140,11 @@ func finishLauncherUpdate(){
 		stage:="Проверка GitHub"
 		if result.Download{stage="Скачивание или проверка установщика"}
 		if result.Handoff{stage="Запуск установщика"}
-		textSet(launcherUpdateStatus,"Ошибка: "+stage)
-		message("Не удалось обновить лаунчер.\r\n\r\nЭтап: "+stage+"\r\nВерсия: "+launcherVersion+"\r\n"+result.Err.Error()+"\r\n\r\nОфициальный установщик также доступен на странице Releases репозитория.",0x30)
+		textSet(launcherUpdateStatus,localized("Ошибка: ", "Error: ")+launcherText(stage))
+		message(fmt.Sprintf(localized(
+			"Не удалось обновить лаунчер.\r\n\r\nЭтап: %s\r\nВерсия: %s\r\n%s\r\n\r\nОфициальный установщик также доступен на странице Releases репозитория.",
+			"Could not update the launcher.\r\n\r\nStep: %s\r\nVersion: %s\r\n%s\r\n\r\nThe official installer is also available on the repository's Releases page."),
+			launcherText(stage), launcherVersion, result.Err.Error()),0x30)
 		return
 	}
 	if !result.Download{
@@ -150,15 +153,19 @@ func finishLauncherUpdate(){
 		updateLauncherControls()
 		r:=result.Release
 		if !newerLauncherVersion(r.Version,launcherVersion){
-			message("Установлена актуальная версия лаунчера: "+launcherVersion,0x40)
+			message(fmt.Sprintf(launcherText("Установлена актуальная версия лаунчера: %s"), launcherVersion),0x40)
 			return
 		}
-		if message("Обновить лаунчер до "+r.Version+"?\r\n\r\n"+r.Notes+"\r\n\r\nНастройки, файлы игры и iMorph останутся на месте. Лаунчер перезапустится.",0x24)!=6{return}
+		prompt := fmt.Sprintf(localized(
+			"Обновить лаунчер до %s?\r\n\r\n%s\r\n\r\nНастройки, файлы игры и iMorph останутся на месте. Лаунчер перезапустится.",
+			"Update the launcher to %s?\r\n\r\n%s\r\n\r\nThe launcher will restart. Settings, game files and iMorph files are preserved."),
+			r.Version, r.Notes)
+		if message(prompt,0x24)!=6{return}
 		ctx,cancel:=context.WithTimeout(context.Background(),5*time.Minute)
 		launcherCancel=cancel
 		launcherPercent=0
 		setLauncherPhase("download","Скачивание · 0%  ·  Отмена")
-		textSet(launcherUpdateStatus,"Скачивание версии "+r.Version)
+		textSet(launcherUpdateStatus,localized("Скачивание версии ", "Downloading version ")+r.Version)
 		window:=hwnd
 		go func(){
 			defer cancel()
@@ -193,13 +200,13 @@ func finishLauncherUpdate(){
 }
 func startVerifiedInstaller(result launcherUpdateResult)error{
 	exe,e:=os.Executable()
-	if e!=nil||!strings.EqualFold(filepath.Base(exe),"iMorphLauncher.exe"){return errors.New("Не удалось определить установленный iMorphLauncher.exe. Доступна ручная установка.")}
+	if e!=nil||!strings.EqualFold(filepath.Base(exe),"iMorphLauncher.exe"){return errors.New(launcherText("Не удалось определить установленный iMorphLauncher.exe. Доступна ручная установка."))}
 	// Recheck on-disk bytes immediately before handing off; do not block the UI.
 	digest,e:=hashFile(result.Path)
-	if e!=nil||!strings.EqualFold(digest,result.Release.SHA256){return errors.New("Контрольная сумма установщика изменилась. Запуск отменён.")}
+	if e!=nil||!strings.EqualFold(digest,result.Release.SHA256){return errors.New(launcherText("Контрольная сумма установщика изменилась. Запуск отменён."))}
 	cmd:=exec.Command(result.Path,"--self-update",filepath.Dir(exe),strconv.Itoa(os.Getpid()),result.Release.Version)
 	cmd.Dir=filepath.Dir(exe)
-	if e=cmd.Start();e!=nil{return fmt.Errorf("Не удалось запустить установщик: %w",e)}
+	if e=cmd.Start();e!=nil{return fmt.Errorf(launcherText("Не удалось запустить установщик: %w"),e)}
 	_ = cmd.Process.Release()
 	return nil
 }

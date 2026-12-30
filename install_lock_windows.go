@@ -3,7 +3,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"runtime"
 	"sync"
@@ -15,7 +14,7 @@ import (
 // Do not change this name with the release version or executable location.
 const installationLockName = `Global\shiomaa.iMorphLauncher.GamingTools.82f18a30`
 
-var errInstallationBusy = errors.New("Лаунчер или установщик уже открыт. Закрой его перед повторным запуском.")
+var errInstallationBusy = diagnosticError("Лаунчер или установщик уже открыт. Закрой его перед повторным запуском.")
 var installationKernel = syscall.NewLazyDLL("kernel32.dll")
 
 // The named mutex is used as an existence lease, not a thread-owned mutex.
@@ -30,7 +29,7 @@ func acquireInstallationLease(name string) (func(), error) {
 	h, _, last := installationKernel.NewProc("CreateMutexW").Call(0, 0, uintptr(unsafe.Pointer(p)))
 	runtime.KeepAlive(p)
 	if h == 0 {
-		return nil, fmt.Errorf("Не удалось получить системную блокировку лаунчера: %w", last)
+		return nil, fmt.Errorf(diagnosticText("Не удалось получить системную блокировку лаунчера: %w"), last)
 	}
 	if last == syscall.Errno(183) { // ERROR_ALREADY_EXISTS
 		installationKernel.NewProc("CloseHandle").Call(h)

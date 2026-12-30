@@ -13,6 +13,32 @@ import (
 	"testing"
 )
 
+func TestReadProfilePreferences(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "profiles.json")
+	if prefs, err := readProfilePreferences(path); err != nil || prefs.Product != "" {
+		t.Fatalf("missing preferences: %+v, %v", prefs, err)
+	}
+	for _, tt := range []struct {
+		name, input, product string
+		wantErr              bool
+	}{
+		{name: "existing preferences", input: `{"Product":"retail","Editions":{"retail":"Base"}}`, product: "retail"},
+		{name: "partial type mismatch", input: `{"Product":"retail","KeepOpen":"false"}`, wantErr: true},
+		{name: "truncated JSON", input: `{"Product":"retail"`, wantErr: true},
+		{name: "oversized JSON", input: strings.Repeat(" ", maxStateBytes+1), wantErr: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(tt.input), 0600); err != nil {
+				t.Fatal(err)
+			}
+			prefs, err := readProfilePreferences(path)
+			if (err != nil) != tt.wantErr || prefs.Product != tt.product {
+				t.Fatalf("profile preferences = %+v, %v", prefs, err)
+			}
+		})
+	}
+}
+
 func TestProfileSeparation(t *testing.T) {
 	root := t.TempDir()
 	seen := map[string]bool{}

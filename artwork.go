@@ -39,11 +39,11 @@ func readArtworkHTTP(c *http.Client,req *http.Request,idle time.Duration)([]byte
 	if e!=nil{return nil,e}
 	defer res.Body.Close()
 	if res.StatusCode!=200{return nil,fmt.Errorf("HTTP %d",res.StatusCode)}
-	if res.ContentLength>maxArtBytes{return nil,fmt.Errorf("Изображение больше 24 МБ")}
+	if res.ContentLength>maxArtBytes{return nil,fmt.Errorf("%s", diagnosticText("Изображение больше 24 МБ"))}
 	timer.Reset(idle)
 	b,e:=io.ReadAll(io.LimitReader(artworkReadProgress{res.Body,timer,idle},maxArtBytes+1))
 	if e!=nil{return nil,e}
-	if len(b)>maxArtBytes{return nil,fmt.Errorf("Изображение больше 24 МБ")}
+	if len(b)>maxArtBytes{return nil,fmt.Errorf("%s", diagnosticText("Изображение больше 24 МБ"))}
 	return b,nil
 }
 

@@ -16,7 +16,7 @@ type Release struct {
 	BaseURL             string
 }
 
-var errSiteFormat = errors.New("Не удалось распознать список релизов игры на сайте")
+var errSiteFormat = diagnosticError("Не удалось распознать список релизов игры на сайте")
 var scripts = regexp.MustCompile(`(?is)<(?:script|style)\b[^>]*>.*?</(?:script|style)\s*>`)
 var tags = regexp.MustCompile(`(?s)<[^>]+>`)
 var spaces = regexp.MustCompile(`\s+`)

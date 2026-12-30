@@ -143,6 +143,9 @@ func makeModalFont(size, weight int) uintptr {
 }
 func modalChild(h uintptr, cls, label string, x, y, w, height, id int, style, font uintptr) uintptr {
 	c, _ := syscall.UTF16PtrFromString(cls)
+	if cls == "BUTTON" || cls == "STATIC" {
+		label = launcherLines(label)
+	}
 	t, _ := syscall.UTF16PtrFromString(label)
 	v, _, _ := create.Call(0, uintptr(unsafe.Pointer(c)), uintptr(unsafe.Pointer(t)), style|0x50000000, uintptr(x), uintptr(y), uintptr(w), uintptr(height), h, uintptr(id), 0, 0)
 	runtime.KeepAlive(c)
@@ -177,6 +180,7 @@ func showNativeDialog(s string, flags uintptr, choices []modalChoice, fields []m
 	modalDiscordChoice=flags&0x2000!=0
 	modalFieldValues=nil
 	defer func(){modalDiscordChoice=false;modalChoices=nil;modalOrder=nil;modalFieldHandles=nil;modalCompact=false;modalStructured=false}()
+	sourceMessage := s
 	title, positive, negative := "iMorph Launcher", "Понятно", "Отмена"
 	modalTone = rgb(147, 181, 255)
 	switch flags & 0xf0 {
@@ -206,7 +210,15 @@ func showNativeDialog(s string, flags uintptr, choices []modalChoice, fields []m
 	}
 	if modalDiscordChoice {title,positive,negative="Discord","Открыть релизы","Изменить канал"}
 	if len(choices)>0{title,positive="Установка iMorph","Закрыть";confirm=false;if head,body,ok:=strings.Cut(s,"\r\n\r\n");ok{title,s=head,body}}
-	if len(fields)>0{title,positive,negative="Привязка Discord","Сохранить","Отмена";confirm=true}
+	if len(fields)>0{title,positive,negative=launcherText("Привязка Discord"),"Сохранить","Отмена";confirm=true}
+	if translated := launcherText(sourceMessage); translated != sourceMessage {
+		if s == sourceMessage {
+			s = translated
+		} else if head, body, ok := strings.Cut(translated, "\r\n\r\n"); ok {
+			title, s = head, body
+		}
+	}
+	title, s = launcherLines(title), launcherLines(s)
 	scale := max(100, min(175, uiScale))
 	px := func(n int) int { return n * scale / 100 }
 	monitor, _, _ := user.NewProc("MonitorFromWindow").Call(hwnd, 2)
@@ -354,6 +366,7 @@ func showNativeDialog(s string, flags uintptr, choices []modalChoice, fields []m
 	if confirm {
 		modalResult = 7
 	}
+	previousFocus, _, _ := user.NewProc("GetFocus").Call()
 	enable.Call(hwnd, 0)
 	user.NewProc("ShowWindow").Call(h, 5)
 	user.NewProc("SetForegroundWindow").Call(h)
@@ -409,6 +422,9 @@ func showNativeDialog(s string, flags uintptr, choices []modalChoice, fields []m
 	}
 	enable.Call(hwnd, 1)
 	user.NewProc("SetActiveWindow").Call(hwnd)
+	if child, _, _ := user.NewProc("IsChild").Call(hwnd, previousFocus); child != 0 && launcherControlAvailable(previousFocus) {
+		user.NewProc("SetFocus").Call(previousFocus)
+	}
 	modalYes, modalNo, modalTitle, modalBody = 0, 0, 0, 0
 	return modalResult, true
 }

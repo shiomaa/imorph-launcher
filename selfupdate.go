@@ -22,7 +22,6 @@ import (
 	"time"
 )
 
-const launcherVersion = "0.16.4"
 const maxInstallerBytes = 32 << 20
 const maxReleaseBytes = 64 << 10
 
@@ -72,7 +71,7 @@ func secureUpdateURL(raw string) bool {
 func validateUpdateConfig(c updateConfig) (ed25519.PublicKey, error) {
 	k, e := base64.StdEncoding.DecodeString(c.PublicKey)
 	if e != nil || len(k) != ed25519.PublicKeySize || !secureUpdateURL(c.ManifestURL) {
-		return nil, errors.New("Неверный адрес или публичный ключ канала обновлений")
+		return nil, errors.New(diagnosticText("Неверный адрес или публичный ключ канала обновлений"))
 	}
 	return ed25519.PublicKey(k), nil
 }
@@ -80,7 +79,7 @@ func parseSignedRelease(raw []byte, key ed25519.PublicKey, now time.Time) (launc
 	var r launcherRelease
 	var s signedRelease
 	if len(key) != ed25519.PublicKeySize || len(raw) > maxReleaseBytes {
-		return r, errors.New("Неверный ключ или размер манифеста")
+		return r, errors.New(diagnosticText("Неверный ключ или размер манифеста"))
 	}
 	if e := json.Unmarshal(raw, &s); e != nil {
 		return r, e
@@ -91,32 +90,32 @@ func parseSignedRelease(raw []byte, key ed25519.PublicKey, now time.Time) (launc
 	}
 	sig, e := base64.StdEncoding.DecodeString(s.Signature)
 	if e != nil || !ed25519.Verify(key, data, sig) {
-		return r, errors.New("Подпись релиза не подтверждена")
+		return r, errors.New(diagnosticText("Подпись релиза не подтверждена"))
 	}
 	if e = json.Unmarshal(data, &r); e != nil {
 		return r, e
 	}
 	expires, e := time.Parse(time.RFC3339, r.Expires)
 	if e != nil || !expires.After(now) || expires.After(now.Add(180*24*time.Hour)) {
-		return r, errors.New("Манифест просрочен или имеет неверный срок действия")
+		return r, errors.New(diagnosticText("Манифест просрочен или имеет неверный срок действия"))
 	}
 	hash, e := hex.DecodeString(r.SHA256)
 	if !launcherVersionPattern.MatchString(r.Version) || r.Platform != "windows-amd64" || !secureUpdateURL(r.URL) || e != nil || len(hash) != 32 || r.Size < 1 || r.Size > maxInstallerBytes || len(r.Notes) > 4000 {
-		return r, errors.New("Некорректные данные релиза")
+		return r, errors.New(diagnosticText("Некорректные данные релиза"))
 	}
 	return r, nil
 }
 func updateHTTP() *http.Client {
 	return &http.Client{Timeout: 150 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 || !secureUpdateURL(req.URL.String()) {
-			return errors.New("Небезопасное перенаправление")
+			return errors.New(diagnosticText("Небезопасное перенаправление"))
 		}
 		return nil
 	}}
 }
 func updateGet(ctx context.Context, c *http.Client, raw string) (*http.Response, error) {
 	if !secureUpdateURL(raw) {
-		return nil, errors.New("Требуется HTTPS")
+		return nil, errors.New(diagnosticText("Требуется HTTPS"))
 	}
 	req, e := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
 	if e != nil {
@@ -170,15 +169,15 @@ func (p *installerProgressWriter) Write(b []byte)(int,error){
 	}
 	return n,e
 }
-var errInstallerIdle=errors.New("Сервер обновлений перестал передавать данные")
+var errInstallerIdle=diagnosticError("Сервер обновлений перестал передавать данные")
 
 func downloadLauncherInstallerProgress(ctx context.Context,c *http.Client,r launcherRelease,dir string,idle time.Duration,notify func(int))(string,error){
 	if !newerLauncherVersion(r.Version, launcherVersion) || r.Size <= 0 || r.Size > maxInstallerBytes || r.Platform != "windows-amd64" {
-		return "", errors.New("Неподходящая версия лаунчера")
+		return "", errors.New(diagnosticText("Неподходящая версия лаунчера"))
 	}
 	want, e := hex.DecodeString(r.SHA256)
 	if e != nil || len(want) != 32 {
-		return "", errors.New("Неверная контрольная сумма")
+		return "", errors.New(diagnosticText("Неверная контрольная сумма"))
 	}
 	ctx,cancel:=context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -192,7 +191,7 @@ func downloadLauncherInstallerProgress(ctx context.Context,c *http.Client,r laun
 	timer.Reset(idle)
 	defer res.Body.Close()
 	if res.ContentLength >= 0 && res.ContentLength != r.Size {
-		return "", errors.New("Размер файла не совпадает с релизом")
+		return "", errors.New(diagnosticText("Размер файла не совпадает с релизом"))
 	}
 	path := filepath.Join(dir, "launcher-setup.exe")
 	f, e := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0700)
@@ -213,7 +212,7 @@ func downloadLauncherInstallerProgress(ctx context.Context,c *http.Client,r laun
 	if cause:=context.Cause(ctx);cause!=nil{return "",cause}
 	if e!=nil{return "",e}
 	if n != r.Size || !bytes.Equal(h.Sum(nil), want) {
-		return "", errors.New("Размер или SHA-256 установщика не совпадает")
+		return "", errors.New(diagnosticText("Размер или SHA-256 установщика не совпадает"))
 	}
 	if e = f.Sync(); e != nil {
 		return "", e
@@ -267,11 +266,11 @@ func selectGitHubRelease(releases []githubRelease, current string) (launcherRele
 			hash := strings.TrimPrefix(a.Digest,"sha256:")
 			digest,e := hex.DecodeString(hash)
 			if e != nil || len(digest)!=32 { continue }
-			best=launcherRelease{Version:version,Platform:"windows-amd64",URL:a.URL,SHA256:hash,Size:a.Size,Notes:"Источник: shiomaa/imorph-launcher. Целостность проверяется по SHA-256 GitHub; независимая подпись релиза не используется."}
+			best=launcherRelease{Version:version,Platform:"windows-amd64",URL:a.URL,SHA256:hash,Size:a.Size,Notes:diagnosticText("Источник: shiomaa/imorph-launcher. Целостность проверяется по SHA-256 GitHub; независимая подпись релиза не используется.")}
 			break
 		}
 	}
-	if best.Version==""&&newerFound{return best,errors.New("Новая версия опубликована, но установщик или SHA-256 не подтверждены GitHub")}
+	if best.Version==""&&newerFound{return best,errors.New(diagnosticText("Новая версия опубликована, но установщик или SHA-256 не подтверждены GitHub"))}
 	return best,nil
 }
 
@@ -285,11 +284,11 @@ func fetchGitHubRelease(ctx context.Context,c *http.Client) (launcherRelease,err
 	res,e := c.Do(req)
 	if e!=nil { return launcherRelease{},e }
 	defer res.Body.Close()
-	if res.StatusCode!=200 || res.Request==nil || res.Request.URL.String()!=githubReleaseAPI { return launcherRelease{},fmt.Errorf("GitHub: HTTP %d или неожиданный адрес",res.StatusCode) }
+	if res.StatusCode!=200 || res.Request==nil || res.Request.URL.String()!=githubReleaseAPI { return launcherRelease{},fmt.Errorf(diagnosticText("GitHub: HTTP %d или неожиданный адрес"),res.StatusCode) }
 	const maxMetadata=4<<20
 	raw,e:=io.ReadAll(io.LimitReader(res.Body,maxMetadata+1))
 	if e!=nil { return launcherRelease{},e }
-	if len(raw)>maxMetadata { return launcherRelease{},errors.New("Слишком большой ответ GitHub") }
+	if len(raw)>maxMetadata { return launcherRelease{},errors.New(diagnosticText("Слишком большой ответ GitHub")) }
 	var releases []githubRelease
 	if e=json.Unmarshal(raw,&releases);e!=nil { return launcherRelease{},e }
 	return selectGitHubRelease(releases,launcherVersion)
@@ -297,18 +296,18 @@ func fetchGitHubRelease(ctx context.Context,c *http.Client) (launcherRelease,err
 
 func launcherUpdatePresentation(current,available string,done,failed,checking bool)(string,string){
 	label:="Проверить обновления лаунчера"
-	status:="Установлена версия "+current
+	status:=fmt.Sprintf(localized("Установлена версия %s", "Installed version %s"), current)
 	switch {
-	case failed: return label,status+" · проверка не удалась"
-	case newerLauncherVersion(available,current): return "Обновить лаунчер до "+available,status+" · доступна "+available
-	case checking: return label,status+" · проверка…"
-	case done: return label,status+" · обновлений нет"
+	case failed: return label,status+localized(" · проверка не удалась", " · check failed")
+	case newerLauncherVersion(available,current): return fmt.Sprintf(localized("Обновить лаунчер до %s", "Update launcher to %s"), available),status+fmt.Sprintf(localized(" · доступна %s", " · %s available"), available)
+	case checking: return label,status+localized(" · проверка…", " · checking…")
+	case done: return label,status+localized(" · обновлений нет", " · up to date")
 	default: return label,status
 	}
 }
 
 type updateStatusError int
-func(e updateStatusError)Error()string{return fmt.Sprintf("Ошибка источника обновлений: HTTP %d",int(e))}
+func(e updateStatusError)Error()string{return fmt.Sprintf(diagnosticText("Ошибка источника обновлений: HTTP %d"),int(e))}
 func retryableUpdateError(e error)bool{
 	if e==nil||errors.Is(e,context.Canceled){return false}
 	if errors.Is(e,errInstallerIdle)||errors.Is(e,io.ErrUnexpectedEOF)||errors.Is(e,io.EOF)||errors.Is(e,context.DeadlineExceeded){return true}

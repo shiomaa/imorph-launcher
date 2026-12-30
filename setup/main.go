@@ -1,7 +1,8 @@
-// Windows x64 setup for the iMorph Launcher Beta 0.16.4.
+// Windows x64 setup for iMorph Launcher.
 package main
 
 import (
+	"errors"
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
@@ -23,6 +24,8 @@ var payload []byte
 
 const base = `C:\GamingTools`
 const exeName = `iMorphLauncher.exe`
+const installDirConfig = base + `\iMorphLauncherInstallDir.txt`
+const maxInstallDirBytes = 4 * 32767
 
 var selectedDir = base
 
@@ -34,82 +37,59 @@ func unpack() ([]byte, error) {
 		return nil, e
 	}
 	defer r.Close()
-	b, e := io.ReadAll(io.LimitReader(r, 16<<20))
+	b, e := io.ReadAll(io.LimitReader(r, maxLauncherBytes+1))
 	if e != nil {
 		return nil, e
 	}
-	if fmt.Sprintf("%x", sha256.Sum256(b)) != expected {
-		return nil, fmt.Errorf("Контрольная сумма установочного файла не совпадает")
+	if len(b) > maxLauncherBytes || fmt.Sprintf("%x", sha256.Sum256(b)) != expected {
+		return nil, errors.New(setupText("Контрольная сумма установочного файла не совпадает"))
 	}
 	return b, nil
 }
-func installFiles(dir string) error {
-	target := filepath.Join(dir, exeName)
-	b, e := unpack()
-	if e != nil {
-		return e
+func installFiles(dir string) (*launcherReplacement, error) {
+	b, err := unpack()
+	if err != nil {
+		return nil, err
 	}
-	for _, dir := range []string{dir, base, filepath.Join(base, "Artwork"), filepath.Join(base, "Backup")} {
-		if e = os.MkdirAll(dir, 0755); e != nil {
-			return fmt.Errorf("Не удалось создать %s: %w", dir, e)
+	backupDir := filepath.Join(base, "Backup")
+	for _, path := range []string{dir, base, filepath.Join(base, "Artwork"), backupDir} {
+		if err := ensureOrdinaryDirectory(path); err != nil {
+			return nil, fmt.Errorf(setupText("Не удалось создать %s: %w"), path, err)
 		}
 	}
-	old, e := os.ReadFile(target)
-	if e == nil {
-		if bytes.Equal(old, b) {
-			return nil
+	return replaceLauncher(filepath.Join(dir, exeName), filepath.Join(backupDir, "iMorphLauncher.previous.exe"), b, renameLauncherWriteThrough)
+}
+
+func renameLauncherWriteThrough(from, to string) error {
+	// Match the long absolute paths supported by Go's Windows file APIs.
+	extended := func(path string) string {
+		const shortWindowsPath = 248
+		if len(path) < shortWindowsPath || strings.HasPrefix(path, `\\?\`) || strings.HasPrefix(path, `\\.\`) {
+			return path
 		}
-		backupRoot:=filepath.Join(base,"Backup")
-		if st,e:=os.Lstat(backupRoot);e!=nil||!st.IsDir()||st.Mode()&os.ModeSymlink!=0{return fmt.Errorf("Недопустимая папка резервных копий")}
-		previous:=filepath.Join(backupRoot,"iMorphLauncher.previous.exe")
-		if st,e:=os.Lstat(previous);e==nil&&!st.Mode().IsRegular(){return fmt.Errorf("Недопустимый путь предыдущей версии")}else if e!=nil&&!os.IsNotExist(e){return e}
-		backup, e := os.CreateTemp(backupRoot, ".launcher-previous-*.tmp")
-		if e != nil {
-			return e
+		path = filepath.Clean(path)
+		if strings.HasPrefix(path, `\\`) {
+			return `\\?\UNC\` + path[2:]
 		}
-		name := backup.Name()
-		_, e = backup.Write(old)
-		if e==nil{e=backup.Sync()}
-		ce := backup.Close()
-		if e == nil {
-			e = ce
-		}
-		if e != nil {
-			_ = os.Remove(name)
-			return e
-		}
-		defer os.Remove(name)
-		if copy,e:=os.ReadFile(name);e!=nil||!bytes.Equal(copy,old){return fmt.Errorf("Не удалось проверить предыдущую копию")}
-		if e=os.Rename(name,previous);e!=nil{return e}
-	} else if !os.IsNotExist(e) {
-		return e
+		return `\\?\` + path
 	}
-	f, e := os.CreateTemp(dir, "launcher-setup-*.tmp")
-	if e != nil {
-		return e
+	source, err := syscall.UTF16PtrFromString(extended(from))
+	if err != nil {
+		return err
 	}
-	name := f.Name()
-	defer os.Remove(name)
-	_, e = f.Write(b)
-	if e == nil {
-		e = f.Sync()
+	destination, err := syscall.UTF16PtrFromString(extended(to))
+	if err != nil {
+		return err
 	}
-	ce := f.Close()
-	if e == nil {
-		e = ce
-	}
-	if e != nil {
-		return e
-	}
-	if e = os.Rename(name, target); e != nil {
-		return fmt.Errorf("Не удалось заменить лаунчер. Закрой старое окно iMorph Launcher и повтори установку. %w", e)
-	}
-	installed, e := os.ReadFile(target)
-	if e != nil {
-		return e
-	}
-	if fmt.Sprintf("%x", sha256.Sum256(installed)) != expected {
-		return fmt.Errorf("Проверка установленного Beta 0.16.4 не пройдена")
+	const (
+		moveFileReplaceExisting = 0x1
+		moveFileWriteThrough    = 0x8
+	)
+	ok, _, err := kernel.NewProc("MoveFileExW").Call(uintptr(unsafe.Pointer(source)), uintptr(unsafe.Pointer(destination)), moveFileReplaceExisting|moveFileWriteThrough)
+	runtime.KeepAlive(source)
+	runtime.KeepAlive(destination)
+	if ok == 0 {
+		return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
 	}
 	return nil
 }
@@ -128,7 +108,7 @@ func makeLinks(dir string, desktop, menu bool) error {
 	cmd.Env = append(os.Environ(), "IMORPH_SETUP_TARGET="+filepath.Join(dir, exeName))
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	if e := cmd.Run(); e != nil {
-		return fmt.Errorf("Не удалось создать один или несколько ярлыков: %w", e)
+		return fmt.Errorf(setupText("Не удалось создать один или несколько ярлыков: %w"), e)
 	}
 	return nil
 }
@@ -140,6 +120,7 @@ var create = user.NewProc("CreateWindowExW")
 var send = user.NewProc("SendMessageW")
 var hwnd, header, body, desktopBox, menuBox, back, next, cancel, foot, uiFont, headerFont uintptr
 var folderLabel, folderEdit, folderBrowse uintptr
+var setupLanguageLabel, setupLanguageCombo uintptr
 var page int
 var finished bool
 var installing bool
@@ -192,11 +173,11 @@ func getText(h uintptr) string {
 func validateDir(raw string) (string, error) {
 	d := strings.TrimSpace(raw)
 	if !filepath.IsAbs(d) || strings.HasPrefix(d, `\\?\`) || strings.HasPrefix(d, `\\.\`) {
-		return "", fmt.Errorf("Укажите полный путь к обычной папке, например C:\\GamingTools")
+		return "", errors.New(setupText("Укажите полный путь к обычной папке, например C:\\GamingTools"))
 	}
 	d = filepath.Clean(d)
 	if filepath.Dir(d) == d {
-		return "", fmt.Errorf("Выберите папку, а не корень диска")
+		return "", errors.New(setupText("Выберите папку, а не корень диска"))
 	}
 	return d, nil
 }
@@ -213,12 +194,12 @@ func browseFolder() {
 	ole := syscall.NewLazyDLL("ole32.dll")
 	hr, _, _ := ole.NewProc("CoInitializeEx").Call(0, 2)
 	if int32(hr) < 0 {
-		dialog("Не удалось открыть выбор папки. Введите путь вручную.", 0x30)
+		dialog(setupText("Не удалось открыть выбор папки. Введите путь вручную."), 0x30)
 		return
 	}
 	defer ole.NewProc("CoUninitialize").Call()
 	var display [260]uint16
-	title, _ := syscall.UTF16PtrFromString("Выберите папку установки лаунчера")
+	title, _ := syscall.UTF16PtrFromString(setupText("Выберите папку установки лаунчера"))
 	info := browseInfo{Owner: hwnd, Display: uintptr(unsafe.Pointer(&display[0])), Title: uintptr(unsafe.Pointer(title)), Flags: 0x41}
 	pidl, _, _ := shell.NewProc("SHBrowseForFolderW").Call(uintptr(unsafe.Pointer(&info)))
 	runtime.KeepAlive(title)
@@ -232,10 +213,19 @@ func browseFolder() {
 	if v != 0 {
 		set(folderEdit, syscall.UTF16ToString(buf[:]))
 	} else {
-		dialog("Не удалось получить путь. Введите его вручную.", 0x30)
+		dialog(setupText("Не удалось получить путь. Введите его вручную."), 0x30)
 	}
 }
 func render() {
+	set(hwnd, setupText("iMorph Launcher — Мастер установки"))
+	set(back, setupText("< Назад"))
+	set(cancel, setupText("Отмена"))
+	set(folderLabel, setupText("Папка установки лаунчера:"))
+	set(folderBrowse, setupText("Обзор..."))
+	set(desktopBox, setupText("Создать ярлык на рабочем столе"))
+	set(menuBox, setupText("Создать ярлык в меню «Пуск»"))
+	show(setupLanguageLabel, page == 0)
+	show(setupLanguageCombo, page == 0)
 	for _, h := range []uintptr{desktopBox, menuBox, folderLabel, folderEdit, folderBrowse} {
 		show(h, page == 1)
 	}
@@ -249,20 +239,20 @@ func render() {
 	enable(cancel, true)
 	switch page {
 	case 0:
-		set(header, "Установка iMorph Launcher")
-		set(body, "Добро пожаловать в мастер установки Beta 0.16.4.\r\n\r\nМастер установит лаунчер в выбранную папку.\r\nСуществующие настройки и файлы iMorph останутся в C:\\GamingTools.\r\n\r\nПеред продолжением закройте старый лаунчер.")
-		set(next, "Далее >")
-		set(foot, "Шаг 1 из 3  ·  Windows x64")
+		set(header, setupText("Установка iMorph Launcher"))
+		set(body, setupWelcomeBody())
+		set(next, setupText("Далее >"))
+		set(foot, setupText("Шаг 1 из 3  ·  Windows x64"))
 	case 1:
-		set(header, "Параметры установки")
-		set(body, "Выберите папку для программы и нужные ярлыки.\r\nДанные iMorph и настройки останутся в C:\\GamingTools.\r\nПри замене EXE сохраняется одна предыдущая копия в Backup.")
-		set(next, "Установить")
-		set(foot, "Шаг 2 из 3  ·  Выберите папку и ярлыки")
+		set(header, setupText("Параметры установки"))
+		set(body, setupOptionsBody())
+		set(next, setupText("Установить"))
+		set(foot, setupText("Шаг 2 из 3  ·  Выберите папку и ярлыки"))
 	case 2:
-		set(header, "Установка завершена")
-		set(body, "iMorph Launcher Beta 0.16.4 установлен.\r\n\r\nПапка программы: "+selectedDir+"\r\nДанные и настройки: C:\\GamingTools\r\n\r\nЗапустите лаунчер с нового ярлыка или из папки установки.")
-		set(next, "Готово")
-		set(foot, "Шаг 3 из 3  ·  Готово")
+		set(header, setupText("Установка завершена"))
+		set(body, setupDoneBody(selectedDir))
+		set(next, setupText("Готово"))
+		set(foot, setupText("Шаг 3 из 3  ·  Готово"))
 		enable(cancel, false)
 	}
 }
@@ -278,6 +268,17 @@ func wnd(h, m, w, l uintptr) uintptr {
 			return 0
 		}
 		switch w & 0xffff {
+		case 205:
+			if page == 0 && w>>16 == 1 { // CBN_SELCHANGE
+				index, _, _ := send.Call(setupLanguageCombo, 0x147, 0, 0) // CB_GETCURSEL
+				switch index {
+				case 0:
+					appLanguage = russian
+				case 1:
+					appLanguage = english
+				}
+				render()
+			}
 		case 203:
 			if page == 1 {
 				browseFolder()
@@ -303,10 +304,16 @@ func wnd(h, m, w, l uintptr) uintptr {
 				enable(next, false)
 				enable(back, false)
 				enable(cancel, false)
-				set(foot, "Установка файлов и создание ярлыков...")
+				set(foot, setupText("Установка файлов и создание ярлыков..."))
 				user.NewProc("UpdateWindow").Call(foot)
-				if e := installFiles(selectedDir); e != nil {
-					dialog("Установка не завершена.\r\n\r\n"+e.Error(), 0x10)
+				if _, e := installFiles(selectedDir); e != nil {
+					dialog(setupText("Установка не завершена.\r\n\r\n")+e.Error(), 0x10)
+					installing = false
+					render()
+					break
+				}
+				if e := saveLanguage(base, appLanguage); e != nil {
+					dialog(setupText("Файл лаунчера установлен, но язык не удалось сохранить: ")+e.Error(), 0x30)
 					installing = false
 					render()
 					break
@@ -314,13 +321,13 @@ func wnd(h, m, w, l uintptr) uintptr {
 				d, _, _ := send.Call(desktopBox, 0xF0, 0, 0)
 				s, _, _ := send.Call(menuBox, 0xF0, 0, 0)
 				if e := makeLinks(selectedDir, d == 1, s == 1); e != nil {
-					dialog("Файл лаунчера установлен, но не все ярлыки созданы. Можно повторить установку.\r\n\r\n"+e.Error(), 0x30)
+					dialog(setupText("Файл лаунчера установлен, но не все ярлыки созданы. Можно повторить установку.\r\n\r\n")+e.Error(), 0x30)
 					installing = false
 					render()
 					break
 				}
-				if e := os.WriteFile(filepath.Join(base, "iMorphLauncherInstallDir.txt"), []byte(selectedDir), 0600); e != nil {
-					dialog("Программа установлена, но путь не удалось запомнить: "+e.Error(), 0x30)
+				if e := atomicDataFile(installDirConfig, []byte(selectedDir)); e != nil {
+					dialog(setupText("Программа установлена, но путь не удалось запомнить: ")+e.Error(), 0x30)
 				}
 				installing = false
 				finished = true
@@ -360,8 +367,8 @@ type msg struct {
 }
 
 func selfUpdateMode(args []string) error {
-	if len(args) != 3 || args[2] != "0.16.4" {
-		return fmt.Errorf("Неверная версия или параметры самообновления")
+	if len(args) != 3 || args[2] != launcherVersion {
+		return errors.New(setupText("Неверная версия или параметры самообновления"))
 	}
 	dir, e := validateDir(args[0])
 	if e != nil {
@@ -369,22 +376,19 @@ func selfUpdateMode(args []string) error {
 	}
 	pid, e := strconv.ParseUint(args[1], 10, 32)
 	if e != nil || pid == 0 {
-		return fmt.Errorf("Неверный идентификатор процесса")
+		return errors.New(setupText("Неверный идентификатор процесса"))
 	}
 	target := filepath.Join(dir, exeName)
-	if st, e := os.Stat(target); e != nil || !st.Mode().IsRegular() {
-		return fmt.Errorf("Установленный лаунчер не найден")
-	}
 	// Wait for the old process to release the executable. Never terminate it forcibly.
 	h, _, err := kernel.NewProc("OpenProcess").Call(0x100000, 0, uintptr(pid))
 	if h != 0 {
 		result, _, _ := kernel.NewProc("WaitForSingleObject").Call(h, 25000)
 		kernel.NewProc("CloseHandle").Call(h)
 		if result != 0 {
-			return fmt.Errorf("Старый лаунчер не завершился. Повторите установку вручную")
+			return errors.New(setupText("Старый лаунчер не завершился. Повторите установку вручную"))
 		}
 	} else if err != syscall.Errno(87) {
-		return fmt.Errorf("Не удалось проверить завершение старого лаунчера: %v", err)
+		return fmt.Errorf(setupText("Не удалось проверить завершение старого лаунчера: %v"), err)
 	}
 	// The previous launcher has exited. Acquire the same lease before
 	// modifying shared state; a competing launcher/setup may have won the race.
@@ -393,7 +397,11 @@ func selfUpdateMode(args []string) error {
 		return e
 	}
 	defer release()
-	if e = installFiles(dir); e != nil {
+	if st, err := os.Lstat(target); err != nil || !st.Mode().IsRegular() {
+		return errors.New(setupText("Установленный лаунчер не найден"))
+	}
+	replacement, e := installFiles(dir)
+	if e != nil {
 		return e
 	}
 	// All writes are complete. Release before starting the new launcher.
@@ -401,7 +409,16 @@ func selfUpdateMode(args []string) error {
 	cmd := exec.Command(target)
 	cmd.Dir = dir
 	if e = cmd.Start(); e != nil {
-		return fmt.Errorf("Новая версия установлена, но не открылась: %w", e)
+		cause := fmt.Errorf(setupText("Не удалось запустить новую версию: %w"), e)
+		if replacement == nil {
+			return cause
+		}
+		rollbackLease, lockErr := acquireInstallationLease(installationLockName)
+		if lockErr != nil {
+			return fmt.Errorf(setupText("%w\nВосстановление не удалось: %v\nПуть резервной копии: %s"), cause, lockErr, replacement.backup)
+		}
+		defer rollbackLease()
+		return replacement.failed(cause, true)
 	}
 	_ = cmd.Process.Release()
 	return nil
@@ -409,11 +426,26 @@ func selfUpdateMode(args []string) error {
 func main() {
 	runtime.LockOSThread()
 	if len(os.Args) > 1 && os.Args[1] == "--self-update" {
+		appLanguage, _ = readLanguage(base, russian)
 		if e := selfUpdateMode(os.Args[2:]); e != nil {
-			dialog("Самообновление не завершено.\r\n\r\n"+e.Error(), 0x10)
+			dialog(setupText("Самообновление не завершено.\r\n\r\n")+e.Error(), 0x10)
 		}
 		return
 	}
+	existing := false
+	for _, path := range []string{
+		installDirConfig,
+		filepath.Join(base, exeName),
+		filepath.Join(base, "iMorphLauncherProfiles.json"),
+		filepath.Join(base, "iMorphLauncher.json"),
+	} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			existing = true
+			break
+		}
+	}
+	windowsLanguage, _, _ := kernel.NewProc("GetUserDefaultUILanguage").Call()
+	appLanguage, _ = readLanguage(base, setupDefaultLanguage(uint16(windowsLanguage), existing))
 	// Manual setup is mutually exclusive with the launcher and other setup
 	// windows. Keep the lease through shortcuts and install-path persistence.
 	release, err := acquireInstallationLease(installationLockName)
@@ -422,7 +454,7 @@ func main() {
 		return
 	}
 	defer release()
-	if b, e := os.ReadFile(filepath.Join(base, "iMorphLauncherInstallDir.txt")); e == nil {
+	if b, exists, e := readOrdinaryFile(installDirConfig, maxInstallDirBytes); e == nil && exists {
 		if d, e := validateDir(string(b)); e == nil {
 			selectedDir = d
 		}
@@ -431,7 +463,7 @@ func main() {
 	cursor, _, _ := user.NewProc("LoadCursorW").Call(0, 32512)
 	icon, smallIcon := embeddedAppIcons(instance)
 	cls, _ := syscall.UTF16PtrFromString("iMorphSetup07")
-	title, _ := syscall.UTF16PtrFromString("iMorph Launcher — Мастер установки")
+	title, _ := syscall.UTF16PtrFromString(setupText("iMorph Launcher — Мастер установки"))
 	c := wc{Instance: instance, Cursor: cursor, Background: 16, Proc: syscall.NewCallback(wnd), Class: uintptr(unsafe.Pointer(cls)), Icon: icon, IconSmall: smallIcon}
 	c.Size = uint32(unsafe.Sizeof(c))
 	v, _, _ := user.NewProc("RegisterClassExW").Call(uintptr(unsafe.Pointer(&c)))
@@ -458,17 +490,29 @@ func main() {
 	header = child("STATIC", "", 24, 20, 550, 40, 0, 0)
 	send.Call(header, 0x30, headerFont, 1)
 	body = child("STATIC", "", 24, 75, 550, 150, 0, 0)
-	folderLabel = child("STATIC", "Папка установки лаунчера:", 24, 144, 550, 23, 0, 0)
+	folderLabel = child("STATIC", "", 24, 144, 550, 23, 0, 0)
 	folderEdit = child("EDIT", selectedDir, 24, 168, 420, 29, 204, 0x00810080)
-	folderBrowse = child("BUTTON", "Обзор...", 452, 167, 112, 31, 203, 0x10000)
-	desktopBox = child("BUTTON", "Создать ярлык на рабочем столе", 24, 208, 550, 28, 201, 3|0x10000)
-	menuBox = child("BUTTON", "Создать ярлык в меню «Пуск»", 24, 241, 550, 28, 202, 3|0x10000)
+	folderBrowse = child("BUTTON", "", 452, 167, 112, 31, 203, 0x10000)
+	desktopBox = child("BUTTON", "", 24, 208, 550, 28, 201, 3|0x10000)
+	menuBox = child("BUTTON", "", 24, 241, 550, 28, 202, 3|0x10000)
+	setupLanguageLabel = child("STATIC", "Язык / Language", 24, 238, 187, 26, 0, 0)
+	setupLanguageCombo = child("COMBOBOX", "", 218, 234, 176, 120, 205, 0x210003)
+	for _, name := range []string{"Русский", "English"} {
+		text, _ := syscall.UTF16PtrFromString(name)
+		send.Call(setupLanguageCombo, 0x143, 0, uintptr(unsafe.Pointer(text))) // CB_ADDSTRING
+		runtime.KeepAlive(text)
+	}
+	var selectedLanguage uintptr
+	if appLanguage == english {
+		selectedLanguage = 1
+	}
+	send.Call(setupLanguageCombo, 0x14e, selectedLanguage, 0) // CB_SETCURSEL
 	send.Call(desktopBox, 0xF1, 1, 0)
 	send.Call(menuBox, 0xF1, 1, 0)
 	foot = child("STATIC", "", 24, 283, 550, 24, 0, 0)
-	back = child("BUTTON", "< Назад", 230, 317, 105, 34, 101, 0x10000)
-	next = child("BUTTON", "Далее >", 345, 317, 105, 34, 102, 0x10000)
-	cancel = child("BUTTON", "Отмена", 460, 317, 105, 34, 103, 0x10000)
+	back = child("BUTTON", "", 230, 317, 105, 34, 101, 0x10000)
+	next = child("BUTTON", setupText("Далее >"), 345, 317, 105, 34, 102, 0x10000)
+	cancel = child("BUTTON", "", 460, 317, 105, 34, 103, 0x10000)
 	render()
 	show(hwnd, true)
 	user.NewProc("UpdateWindow").Call(hwnd)

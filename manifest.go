@@ -44,7 +44,7 @@ func sortedNames(m map[string]string) []string {
 func checkManifest(root string, m map[string]string) error {
 	if e:=ordinaryDirectory(root,false);e!=nil{return e}
 	if len(m) == 0 {
-		return fmt.Errorf("нет полной регистрации файлов")
+		return fmt.Errorf("%s", diagnosticText("нет полной регистрации файлов"))
 	}
 	hasDLL, hasEXE := false, false
 	seen := map[string]bool{}
@@ -52,7 +52,7 @@ func checkManifest(root string, m map[string]string) error {
 		expected := m[n]
 		b, e := hex.DecodeString(expected)
 		if !safeRel(n) || e != nil || len(b) != sha256.Size || seen[strings.ToLower(n)] {
-			return fmt.Errorf("некорректная запись: %s", n)
+			return fmt.Errorf(diagnosticText("некорректная запись: %s"), n)
 		}
 		seen[strings.ToLower(n)] = true
 		if strings.EqualFold(n, "iMorph.dll") {
@@ -67,32 +67,32 @@ func checkManifest(root string, m map[string]string) error {
 			target = filepath.Join(target, part)
 			st, e := os.Lstat(target)
 			if e != nil {
-				return fmt.Errorf("не найден или недоступен %s", n)
+				return fmt.Errorf(diagnosticText("не найден или недоступен %s"), n)
 			}
 			if st.Mode()&os.ModeSymlink != 0 {
-				return fmt.Errorf("ссылка вместо файла: %s", n)
+				return fmt.Errorf(diagnosticText("ссылка вместо файла: %s"), n)
 			}
 		}
 		st, e := os.Stat(target)
 		if e != nil || !st.Mode().IsRegular() {
-			return fmt.Errorf("недопустимый файл %s", n)
+			return fmt.Errorf(diagnosticText("недопустимый файл %s"), n)
 		}
 		f, e := os.Open(target)
 		if e != nil {
-			return fmt.Errorf("ошибка чтения %s", n)
+			return fmt.Errorf(diagnosticText("ошибка чтения %s"), n)
 		}
 		h := sha256.New()
 		_, e = io.Copy(h, f)
 		f.Close()
 		if e != nil {
-			return fmt.Errorf("ошибка чтения %s", n)
+			return fmt.Errorf(diagnosticText("ошибка чтения %s"), n)
 		}
 		if !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), expected) {
-			return fmt.Errorf("изменён %s", n)
+			return fmt.Errorf(diagnosticText("изменён %s"), n)
 		}
 	}
 	if !hasDLL || !hasEXE {
-		return fmt.Errorf("в регистрации нет основных файлов")
+		return fmt.Errorf("%s", diagnosticText("в регистрации нет основных файлов"))
 	}
 	return nil
 }
@@ -173,14 +173,14 @@ func discardManagedTree(root string,files map[string]string)bool{
 // This bounds work after the ZIP reader has parsed the central directory.
 const maxArchiveEntries=4096
 func validateArchiveHeaders(files []*zip.File)error{
-	if len(files)==0||len(files)>maxArchiveEntries{return fmt.Errorf("недопустимое количество файлов в ZIP")}
+	if len(files)==0||len(files)>maxArchiveEntries{return fmt.Errorf("%s", diagnosticText("недопустимое количество файлов в ZIP"))}
 	seen:=map[string]bool{}
 	for _,f:=range files{
 		n:=strings.TrimSuffix(strings.ReplaceAll(f.Name,"\\","/"),"/")
 		key:=strings.ToLower(n)
-		if !safeRel(n)||seen[key]{return fmt.Errorf("недопустимый или повторяющийся путь в ZIP: %s",n)}
+		if !safeRel(n)||seen[key]{return fmt.Errorf(diagnosticText("недопустимый или повторяющийся путь в ZIP: %s"),n)}
 		seen[key]=true
-		if !f.FileInfo().IsDir()&&!f.Mode().IsRegular(){return fmt.Errorf("неподдерживаемый тип файла в ZIP: %s",n)}
+		if !f.FileInfo().IsDir()&&!f.Mode().IsRegular(){return fmt.Errorf(diagnosticText("неподдерживаемый тип файла в ZIP: %s"),n)}
 	}
 	return nil
 }
