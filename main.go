@@ -102,6 +102,9 @@ func cmdHidden(name string, args ...string) *exec.Cmd {
 }
 func wowVersion() (string, error) {return wowVersionFor(gamePath,activeProfile.ID)}
 func wowVersionFor(path,id string) (string,error) {
+	return wowVersionForContext(context.Background(), path, id)
+}
+func wowVersionForContext(parent context.Context, path, id string) (string,error) {
 	if p, ok := profileForPath(path); !ok || p.ID != id {
 		return "", errors.New(launcherText("Выбран файл другой версии игры"))
 	}
@@ -111,7 +114,7 @@ func wowVersionFor(path,id string) (string,error) {
 	if v:=nativeProductVersion(path);v!=""{return v,nil}
 	// Keep the previous ProductVersion lookup as a compatibility fallback.
 	esc := strings.ReplaceAll(path, "'", "''")
-	ctx,cancel:=context.WithTimeout(context.Background(),8*time.Second)
+	ctx,cancel:=context.WithTimeout(parent,8*time.Second)
 	defer cancel()
 	cmd:=exec.CommandContext(ctx,"powershell.exe","-NoProfile","-NonInteractive","-Command","(Get-Item -LiteralPath '"+esc+"').VersionInfo.ProductVersion")
 	cmd.SysProcAttr=&syscall.SysProcAttr{HideWindow:true}
@@ -157,21 +160,36 @@ type Package struct {
 }
 
 func (p *Package) Close() { p.Z.Close() }
-func zipHash(f *zip.File) (string, error) {
+type zipCheckReader struct {
+	context context.Context
+	io.Reader
+}
+
+func (r zipCheckReader) Read(buffer []byte) (int, error) {
+	if err := r.context.Err(); err != nil {
+		return 0, err
+	}
+	return r.Reader.Read(buffer)
+}
+
+func zipHash(ctx context.Context, f *zip.File) (string, error) {
 	r, e := f.Open()
 	if e != nil {
 		return "", e
 	}
 	defer r.Close()
-	return hashReader(r)
+	return hashReader(zipCheckReader{context: ctx, Reader: r})
 }
-func packageOpen(name string) (*Package, error) {
+func packageOpen(ctx context.Context, name, edition string) (*Package, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	m, ok := archiveDetails(filepath.Base(name))
 	if !ok {
 		return nil, errors.New(launcherText("Нужен исходный ZIP iMorph с номером сборки в названии."))
 	}
-	if m.Edition != activeEdition {
-		return nil, fmt.Errorf(launcherText("Архив %s, а выбран вариант %s. Выбери нужный вариант в настройках."), m.Edition, activeEdition)
+	if m.Edition != edition {
+		return nil, fmt.Errorf(launcherText("Архив %s, а выбран вариант %s. Выбери нужный вариант в настройках."), m.Edition, edition)
 	}
 	st,e:=os.Lstat(name)
 	if e!=nil{return nil,e}
@@ -234,7 +252,7 @@ func packageOpen(name string) (*Package, error) {
 		if !f.Mode().IsRegular() {
 			return fail(errors.New(launcherText("Неподдерживаемый тип файла в ZIP")))
 		}
-		sum, err := zipHash(f)
+		sum, err := zipHash(ctx, f)
 		if err != nil {
 			return fail(err)
 		}
@@ -473,6 +491,15 @@ type downloadResult struct {
 }
 
 var downloadResults = make(chan downloadResult, 1)
+
+type zipInspection struct {
+	pkg                 *Package
+	err, siteErr        error
+	releases            []Release
+	sourceLink, tempDir string
+}
+
+var zipInspections = make(chan zipInspection, 1)
 var uiFont, headingFont, settingsBtn, keepBtn uintptr
 var settingsControls []uintptr
 var settingsOpen, detailsOpen, linkOpen bool
@@ -993,7 +1020,7 @@ func showAudit() {
 	if summary == "" {
 		summary = launcherText("Пока нет записей в читаемом формате.")
 	}
-	message("История обновлений\r\n\r\n"+summary+launcherText("\r\n\r\nПолный журнал: ")+p, 0x40)
+	message(launcherText("История обновлений")+"\r\n\r\n"+summary+launcherText("\r\n\r\nПолный журнал: ")+p, 0x40)
 }
 func setDiscordChannel(){
 	v:=readDiscordBinding()
@@ -1091,10 +1118,7 @@ func startDownload(link, g, m string) {
 	downloadPercent = 0
 	downloadTween=progressTween{}
 	statusColor = rgb(147, 181, 255)
-	for _, b := range []uintptr{settingsBtn, homeBtn, alternateBtn, reinstallBtn, detailsBtn, guideBtn, siteBtn, discordBtn, foundBtn, pasteBtn, profileBtn,editionSelectBtn} {
-		enable.Call(b, 0)
-	}
-	for _, b := range settingsControls {if _,ok:=buttonLabels[b];ok{enable.Call(b,0)}}
+	setArchiveControls(0)
 	textSet(statusLabel, "Скачивание обновления")
 	textSet(foundLabel, "Подключаемся к MEGA. Текущие файлы не изменяются.")
 	setButton(launchBtn, "Отменить загрузку · 0%")
@@ -1119,8 +1143,20 @@ func startDownload(link, g, m string) {
 		user.NewProc("PostMessageW").Call(window, 0x8002, 0, 0)
 	}()
 }
-func useZip(path string) {useZipFromLink(path,"")}
-func useZipFromLink(path,sourceLink string) {
+func setArchiveControls(enabled uintptr) {
+	for _, control := range []uintptr{settingsBtn, homeBtn, alternateBtn, reinstallBtn, detailsBtn, guideBtn, siteBtn, discordBtn, foundBtn, pasteBtn, profileBtn, editionSelectBtn} {
+		enable.Call(control, enabled)
+	}
+	for _, control := range settingsControls {
+		if _, ok := buttonLabels[control]; ok {
+			enable.Call(control, enabled)
+		}
+	}
+}
+
+func useZip(path string) { useZipFromLink(path, "", "") }
+
+func useZipFromLink(path, sourceLink, tempDir string) {
 	if linkOpen {
 		closeLinkPanel()
 	}
@@ -1128,20 +1164,72 @@ func useZipFromLink(path,sourceLink string) {
 		path = choose(true)
 	}
 	if path == "" {
+		if tempDir != "" {
+			go os.RemoveAll(tempDir)
+		}
 		return
 	}
-	p, e := packageOpen(path)
-	if e != nil {
-		message(e.Error(), 0x10)
+	// Reuse the download operation's exclusion and cancel controls until the
+	// read-only inspection has finished and the UI has consumed its result.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancelDownload = cancel
+	downloading, downloadCancelled = true, false
+	downloadPercent = 0
+	downloadTween = progressTween{}
+	setArchiveControls(0)
+	textSet(statusLabel, "Проверка ZIP-архива")
+	textSet(foundLabel, "Текущие файлы не изменяются.")
+	setButton(launchBtn, "Отменить проверку")
+	enable.Call(launchBtn, 1)
+	window, profile, edition, game := hwnd, activeProfile, activeEdition, gamePath
+	go func() {
+		defer cancel()
+		result := zipInspection{sourceLink: sourceLink, tempDir: tempDir}
+		result.pkg, result.err = packageOpen(ctx, path, edition)
+		if result.err == nil {
+			version, err := wowVersionForContext(ctx, game, profile.ID)
+			if err != nil || version != result.pkg.Game {
+				result.err = errors.New(launcherText("Архив не соответствует установленной сборке WoW."))
+			} else if ctx.Err() == nil {
+				result.releases, _, _, result.siteErr = cachedLatestFor(profile, edition, false)
+			}
+		}
+		zipInspections <- result
+		user.NewProc("PostMessageW").Call(window, 0x8017, 0, 0)
+	}()
+}
+
+func finishZipInspection() {
+	var result zipInspection
+	select {
+	case result = <-zipInspections:
+	default:
 		return
 	}
-	defer p.Close()
-	g, e := wowVersion()
-	if e != nil || g != p.Game {
-		message(launcherText("Архив не соответствует установленной сборке WoW."), 0x10)
+	downloading, cancelDownload = false, nil
+	setArchiveControls(1)
+	if result.tempDir != "" {
+		defer func() { go os.RemoveAll(result.tempDir) }()
+	}
+	if result.pkg != nil {
+		defer result.pkg.Close()
+	}
+	defer func() {
+		if live, _, _ := user.NewProc("IsWindow").Call(hwnd); live != 0 && !refreshing {
+			refresh()
+		}
+	}()
+	if downloadCancelled {
 		return
 	}
-	r, _, _, e := cachedLatestFor(activeProfile,activeEdition,false)
+	if result.err != nil {
+		message(result.err.Error(), 0x10)
+		return
+	}
+	applyInspectedZip(result.pkg, result.releases, result.siteErr, result.sourceLink)
+}
+
+func applyInspectedZip(p *Package, r []Release, e error, sourceLink string) {
 	confirmed:=false
 	if e==nil&&!releaseAllowed(r,p.Game,p.Morph,"discord-manual"){
 		message(launcherText("Эта версия отмечена как устаревшая или заменена более новой. Установка отменена."),0x30)
@@ -1578,6 +1666,9 @@ func wnd(h, m, w, l uintptr) uintptr {
 			setButton(launchBtn,"Отменить загрузку · 0%")
 		}
 		return 0
+	case 0x8017:
+		finishZipInspection()
+		return 0
 	case 0x8014:
 		launcherProgress(int(w))
 		return 0
@@ -1609,16 +1700,15 @@ func wnd(h, m, w, l uintptr) uintptr {
 		downloading = false
 		downloadPercent = 0
 		cancelDownload = nil
-		for _, b := range []uintptr{settingsBtn, homeBtn, alternateBtn, reinstallBtn, detailsBtn, guideBtn, launchBtn, siteBtn, discordBtn, foundBtn, pasteBtn, profileBtn,editionSelectBtn} {
-			enable.Call(b, 1)
-		}
-		for _, b := range settingsControls {if _,ok:=buttonLabels[b];ok{enable.Call(b,1)}}
-		defer os.RemoveAll(result.dir)
+		setArchiveControls(1)
+		enable.Call(launchBtn, 1)
 		if downloadCancelled {
+			go os.RemoveAll(result.dir)
 			refresh()
 			return 0
 		}
 		if result.err != nil {
+			go os.RemoveAll(result.dir)
 			textSet(statusLabel,"Загрузка не завершена")
 			textSet(foundLabel,"Установленные файлы не изменены.")
 			setButton(launchBtn,"Скачивание не завершено")
@@ -1635,12 +1725,7 @@ func wnd(h, m, w, l uintptr) uintptr {
 				refresh()
 			}
 		} else {
-			textSet(statusLabel, "Архив скачан")
-			textSet(foundLabel, "Проверяем совместимость перед установкой.")
-			setButton(launchBtn, "Подготовка установки…")
-			enable.Call(launchBtn, 0)
-			useZipFromLink(result.path,result.link)
-			if live,_,_:=user.NewProc("IsWindow").Call(hwnd);live!=0{refresh()}
+			useZipFromLink(result.path, result.link, result.dir)
 		}
 		return 0
 	case 0x10:

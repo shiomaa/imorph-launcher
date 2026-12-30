@@ -3,6 +3,9 @@
 package main
 
 import (
+	"archive/zip"
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +13,52 @@ import (
 	"testing"
 	"time"
 )
+
+func TestZipInspectionUsesSnapshotAndHonorsCancellation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "iMorph-1.0.0 (Net) [1.2.3.4].zip")
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := zip.NewWriter(file)
+	for _, name := range []string{"iMorph.dll", "RuniMorph.exe"} {
+		entry, err := archive.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := entry.Write([]byte("synthetic " + name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	pkg, err := packageOpen(context.Background(), path, "Net")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pkg.Close()
+	if pkg.Game != "1.2.3.4" || len(pkg.Files) != 2 || pkg.DLL == "" || pkg.EXE == "" {
+		t.Fatalf("unexpected inspected package: %+v", pkg)
+	}
+	if pkg, err := packageOpen(context.Background(), path, "Base"); err == nil {
+		pkg.Close()
+		t.Fatal("accepted a different edition")
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := packageOpen(ctx, path, "Net"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled inspection = %v", err)
+	}
+	if _, err := zipHash(ctx, pkg.Z.File[0]); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled ZIP hash = %v", err)
+	}
+}
 
 func TestNativeProductVersionMatchesWindows(t *testing.T) {
 	for _, name := range []string{"notepad.exe", "cmd.exe"} {

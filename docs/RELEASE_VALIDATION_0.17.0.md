@@ -1,6 +1,6 @@
 # 0.17.0 Beta release validation
 
-The local candidate was built from the `develop` working tree based on `9b0444a`, including local changes. The prepared files are in `dist/0.17.0/`. No tag, release or upload was created.
+The candidate was built from the `develop` working tree based on `9b0444a`. The verified source tree was committed as `b9bbc3353c181f338a9538807caef0ad1634b310` and tagged by the public [v0.17.0-beta prerelease](https://github.com/shiomaa/imorph-launcher/releases/tag/v0.17.0-beta). The prepared local files are in `dist/0.17.0/`.
 
 | File | SHA-256 |
 |---|---|
@@ -24,9 +24,6 @@ The [1.0 checklist](RELEASE_CHECKLIST.md) still covers the full live WoW profile
 
 ## Public GitHub update gate
 
-The public releases API still listed `v0.16.4-beta` as the newest release during this pass. A previous isolated Windows test completed the public 0.16.3 → 0.16.4 upgrade and verified that 0.16.4 reported itself current. A public 0.16.4 → 0.17.0 update requires the 0.17.0 release asset to be visible. [Public 0.16.4 Beta release](https://github.com/shiomaa/imorph-launcher/releases/tag/v0.16.4-beta).
+Passed after publication. GitHub reported the prerelease flag, exact asset names, sizes and digests. Both executables, checksum file and release notes downloaded from the public endpoint matched the bundle. The unmodified 0.16.4 Beta EXE discovered, downloaded and installed the public 0.17.0 setup in isolated Windows PE. The new launcher restarted, the installed and backup hashes matched, three fixture settings remained byte-identical, and no staged executable or custom channel remained. The next GitHub check reported 0.17.0 current in English.
 
-1. When publication is authorized, use `v0.17.0-beta` with the prerelease flag. The updater expects `iMorphLauncher_Setup_0.17.0.exe` in the same repository with asset state `uploaded`, the exact filename and release URL, and a GitHub `digest` prefixed with `sha256:`.
-2. Compare the public installer asset size of 5,361,152 bytes and its API digest against the local bundle. Check the public copies of the launcher and checksum file against the same bundle.
-3. In a fresh isolated Windows installation, start the original 0.16.4 Beta with no custom signed-channel file. Confirm that Settings discovers 0.17.0 over GitHub, downloads the exact installer, and restarts 0.17.0 after confirmation.
-4. Verify the installed EXE hash, previous EXE hash and preserved fixture settings. Check for abandoned staging files and confirm that another GitHub check reports 0.17.0 as current.
+The develop and tag workflow runs both completed successfully on the tagged commit. [Develop CI](https://github.com/shiomaa/imorph-launcher/actions/runs/52796334867), [tag CI](https://github.com/shiomaa/imorph-launcher/actions/runs/52799250525).

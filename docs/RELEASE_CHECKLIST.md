@@ -1,6 +1,6 @@
 # Road to 1.0
 
-See [0.17.0 Beta release validation](RELEASE_VALIDATION_0.17.0.md) for the local candidate and the remaining public update check.
+See [0.17.0 Beta release validation](RELEASE_VALIDATION_0.17.0.md) for the published candidate and public update check. The [RC audit](RC_AUDIT_0.17.0.md) records development checks and the remaining gates.
 
 Design and scope freeze begins with the 0.16.0 beta after the details dialog is accepted on a real PC. Changes after that should address reproducible defects, reliability, safety, documentation or accessibility; no new cosmetic features unless needed to fix a problem.
 

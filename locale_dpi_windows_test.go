@@ -58,6 +58,8 @@ func TestLocalizedTextFitsWindowsDPI(t *testing.T) {
 					title := content.place(uiRect{38, 211, 568, 38})
 					body := content.place(uiRect{42, 250, 560, 42})
 					button := content.place(uiRect{40, 384, 564, 46})
+					assertWindowsTextFits(t, dc, statusFont, launcherText("Проверка ZIP-архива"), title.W, title.H, false)
+					checkButton("Отменить проверку", button, true)
 					for _, view := range []View{
 						viewFor("", "", "", false, false, false, false, false),
 						viewFor("1.2.3.4", "1.2.3.4", "5.6.7", true, true, true, true, false),
